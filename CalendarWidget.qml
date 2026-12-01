@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Common
 import qs.Widgets
 import qs.Modules.Plugins
+import qs.DCommon.Widgets
 
 PluginComponent {
     id: root
@@ -748,7 +749,7 @@ PluginComponent {
                     color: mouseRefresh.containsMouse ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                     anchors.verticalCenter: parent.verticalCenter
 
-                    DankIcon { anchors.centerIn: parent; name: "refresh"; size: 16; color: Theme.primary }
+                    DIcon { anchors.centerIn: parent; name: "refresh"; size: 16; color: Theme.primary }
 
                     MouseArea {
                         id: mouseRefresh; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -813,7 +814,7 @@ PluginComponent {
                         width: 28; height: 28
                         radius: Theme.cornerRadius
                         color: addBackArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.12) : "transparent"
-                        DankIcon { anchors.centerIn: parent; name: "arrow_back"; size: 14; color: Theme.primary }
+                        DIcon { anchors.centerIn: parent; name: "arrow_back"; size: 14; color: Theme.primary }
                         MouseArea {
                             id: addBackArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: root.showAddForm = false
@@ -868,7 +869,7 @@ PluginComponent {
                                     anchors.centerIn: parent
                                     spacing: Theme.spacingXS
 
-                                    DankIcon {
+                                    DIcon {
                                         name: "lock"
                                         size: 12
                                         color: Theme.surfaceVariantText
@@ -1028,7 +1029,7 @@ PluginComponent {
                             radius: Theme.cornerRadius
                             color: prevMonthArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.12) : "transparent"
 
-                            DankIcon {
+                            DIcon {
                                 anchors.centerIn: parent
                                 name: "chevron_left"
                                 size: 14
@@ -1062,7 +1063,7 @@ PluginComponent {
                             radius: Theme.cornerRadius
                             color: nextMonthArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.12) : "transparent"
 
-                            DankIcon {
+                            DIcon {
                                 anchors.centerIn: parent
                                 name: "chevron_right"
                                 size: 14
@@ -1254,7 +1255,7 @@ PluginComponent {
                     // Start hour
                     Column {
                         spacing: 2
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1267,7 +1268,7 @@ PluginComponent {
                             next: startMinInput
                             onEdited: typed => root.addStartTime = typed * 60 + root.addStartTime % 60
                         }
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1285,7 +1286,7 @@ PluginComponent {
                     // Start minute
                     Column {
                         spacing: 2
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1298,7 +1299,7 @@ PluginComponent {
                             next: endHourInput
                             onEdited: typed => root.addStartTime += typed - root.addStartTime % 60
                         }
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1318,7 +1319,7 @@ PluginComponent {
                     // End hour
                     Column {
                         spacing: 2
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1331,7 +1332,7 @@ PluginComponent {
                             next: endMinInput
                             onEdited: typed => root.addEndTime = typed * 60 + root.addEndTime % 60
                         }
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1349,7 +1350,7 @@ PluginComponent {
                     // End minute
                     Column {
                         spacing: 2
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1361,7 +1362,7 @@ PluginComponent {
                             highest: 59
                             onEdited: typed => root.addEndTime += typed - root.addEndTime % 60
                         }
-                        DankActionButton {
+                        DActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
@@ -1427,7 +1428,7 @@ PluginComponent {
                         radius: Theme.cornerRadius
                         color: editBackArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.12) : "transparent"
 
-                        DankIcon {
+                        DIcon {
                             anchors.centerIn: parent
                             name: "arrow_back"
                             size: 14
@@ -1575,7 +1576,7 @@ PluginComponent {
                             width: 28; height: 28
                             radius: Theme.cornerRadius
                             color: editPrevMonth.containsMouse ? Theme.withAlpha(Theme.primary, 0.12) : "transparent"
-                            DankIcon { anchors.centerIn: parent; name: "chevron_left"; size: 14; color: Theme.primary }
+                            DIcon { anchors.centerIn: parent; name: "chevron_left"; size: 14; color: Theme.primary }
                             MouseArea {
                                 id: editPrevMonth; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: root.moveEditStart(root.editStartDay.getFullYear(), root.editStartDay.getMonth() - 1, root.editStartDay.getDate())
@@ -1594,7 +1595,7 @@ PluginComponent {
                             width: 28; height: 28
                             radius: Theme.cornerRadius
                             color: editNextMonth.containsMouse ? Theme.withAlpha(Theme.primary, 0.12) : "transparent"
-                            DankIcon { anchors.centerIn: parent; name: "chevron_right"; size: 14; color: Theme.primary }
+                            DIcon { anchors.centerIn: parent; name: "chevron_right"; size: 14; color: Theme.primary }
                             MouseArea {
                                 id: editNextMonth; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: root.moveEditStart(root.editStartDay.getFullYear(), root.editStartDay.getMonth() + 1, root.editStartDay.getDate())
@@ -1682,7 +1683,7 @@ PluginComponent {
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, 60) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, 60) }
                         TimeField {
                             id: editStartHourInput
                             value: Math.floor(root.editStartTime / 60)
@@ -1690,14 +1691,14 @@ PluginComponent {
                             next: editStartMinInput
                             onEdited: typed => root.editStartTime = typed * 60 + root.editStartTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, -60) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, -60) }
                     }
 
                     StyledText { text: ":"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceText; anchors.verticalCenter: parent.verticalCenter }
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, 5) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, 5) }
                         TimeField {
                             id: editStartMinInput
                             value: root.editStartTime % 60
@@ -1705,7 +1706,7 @@ PluginComponent {
                             next: editEndHourInput
                             onEdited: typed => root.editStartTime += typed - root.editStartTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, -5) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, -5) }
                     }
 
                     Item { width: Theme.spacingS; height: 1 }
@@ -1714,7 +1715,7 @@ PluginComponent {
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(60) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(60) }
                         TimeField {
                             id: editEndHourInput
                             value: Math.floor(root.editEndTime / 60)
@@ -1722,21 +1723,21 @@ PluginComponent {
                             next: editEndMinInput
                             onEdited: typed => root.editEndTime = typed * 60 + root.editEndTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(-60) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(-60) }
                     }
 
                     StyledText { text: ":"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceText; anchors.verticalCenter: parent.verticalCenter }
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(5) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(5) }
                         TimeField {
                             id: editEndMinInput
                             value: root.editEndTime % 60
                             highest: 59
                             onEdited: typed => root.editEndTime += typed - root.editEndTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(-5) }
+                        DActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(-5) }
                     }
                 }
 
