@@ -315,3 +315,29 @@ END:VCALENDAR`
 		t.Errorf("MeetLink = %q, want the https URL", ev.MeetLink)
 	}
 }
+
+func TestParseVEventReadsExplicitDateTime(t *testing.T) {
+	ics := "BEGIN:VEVENT\r\nUID:1\r\nDTSTART;VALUE=DATE-TIME;TZID=Europe/Oslo:20260105T090000\r\nDTEND;TZID=Europe/Oslo;VALUE=DATE-TIME:20260105T100000\r\nEND:VEVENT\r\n"
+	ev := ParseVEvent(ics, "", 0, "Europe/Oslo")
+	if ev == nil || ev.AllDay || ev.Start != "2026-01-05T09:00:00" || ev.End != "2026-01-05T10:00:00" {
+		t.Errorf("event = %+v, want 09:00 to 10:00", ev)
+	}
+}
+
+func TestParseVEventWithoutEnd(t *testing.T) {
+	for _, tc := range []struct{ start, duration, end string }{
+		{"DTSTART:20260105T090000", "", "2026-01-05T09:00:00"},
+		{"DTSTART:20260105T090000", "DURATION:PT1H30M", "2026-01-05T10:30:00"},
+		{"DTSTART;TZID=Europe/Oslo:20260328T120000", "DURATION:P1DT2H", "2026-03-29T14:00:00"},
+		{"DTSTART;TZID=Europe/Oslo:20260328T120000", "DURATION:PT24H", "2026-03-29T13:00:00"},
+		{"DTSTART:20270327T120000Z", "DURATION:P1D", "2027-03-28T14:00:00"},
+		{"DTSTART:20260105T090000", "DURATION:nonsense", "2026-01-05T09:00:00"},
+		{"DTSTART;VALUE=DATE:20260105", "", "2026-01-06"},
+		{"DTSTART;VALUE=DATE:20260105", "DURATION:P1W", "2026-01-12"},
+	} {
+		ev := ParseVEvent("BEGIN:VEVENT\nUID:1\n"+tc.start+"\n"+tc.duration+"\nBEGIN:VALARM\nDURATION:PT5M\nEND:VALARM\nEND:VEVENT\n", "", 0, "Europe/Oslo")
+		if ev == nil || ev.End != tc.end {
+			t.Errorf("%s, %s: %+v, want end %s", tc.start, tc.duration, ev, tc.end)
+		}
+	}
+}

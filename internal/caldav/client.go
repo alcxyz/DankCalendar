@@ -145,7 +145,9 @@ func (c *Client) Report(calURL, body string) ([]byte, error) {
 func (c *Client) Put(rawURL string, icsData []byte, etag string) (int, error) {
 	headers := ifMatch(etag)
 	headers["Content-Type"] = "text/calendar; charset=utf-8"
-	resp, err := c.do("PUT", rawURL, string(icsData), headers)
+	// Calendar files need CRLF, which gets lost when they are read from XML.
+	body := strings.ReplaceAll(strings.ReplaceAll(string(icsData), "\r\n", "\n"), "\n", "\r\n")
+	resp, err := c.do("PUT", rawURL, body, headers)
 	if err != nil {
 		return 0, err
 	}

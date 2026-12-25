@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/alcxyz/DankCalendar/internal/config"
@@ -79,19 +80,9 @@ func cmdEdit(args []string) {
 	if *title != "" {
 		icsData = setICSProperty(icsData, "SUMMARY", ical.EscapeICS(*title))
 	}
-	if *startDate != "" && *startTime != "" {
-		newDT := fmt.Sprintf("DTSTART;TZID=%s:%sT%s00", cfg.Timezone, *startDate, *startTime)
-		icsData = replaceICSPrefixed(icsData, "DTSTART", newDT)
-	} else if *startDate != "" && *allDay {
-		newDT := fmt.Sprintf("DTSTART;VALUE=DATE:%s", *startDate)
-		icsData = replaceICSPrefixed(icsData, "DTSTART", newDT)
-	}
-	if *endDate != "" && *endTime != "" {
-		newDT := fmt.Sprintf("DTEND;TZID=%s:%sT%s00", cfg.Timezone, *endDate, *endTime)
-		icsData = replaceICSPrefixed(icsData, "DTEND", newDT)
-	} else if *endDate != "" && *allDay {
-		newDT := fmt.Sprintf("DTEND;VALUE=DATE:%s", *endDate)
-		icsData = replaceICSPrefixed(icsData, "DTEND", newDT)
+	icsData, err = changeICSTimes(icsData, requestedTime{*startDate, *startTime}, requestedTime{*endDate, *endTime}, *allDay, cfg.Timezone)
+	if err != nil {
+		exitError(err.Error())
 	}
 	if flagProvided(fs, "location") {
 		icsData = setICSProperty(icsData, "LOCATION", ical.EscapeICS(*location))
@@ -120,13 +111,27 @@ func cmdEdit(args []string) {
 	}
 }
 
+// icsText returns a property of the event without folds, or "".
+func icsText(ics, propName string) string {
+	for _, line := range parseICSLines(ics) {
+		if line.prop == propName {
+			return line.text
+		}
+	}
+	return ""
+}
+
 func setICSProperty(ics, propName, escapedValue string) string {
-	newLine := propName + ":" + escapedValue
+	if escapedValue == "" && !hasICSLine(ics, propName) {
+		return ics
+	}
+	return putICSLine(ics, propName, propName+":"+escapedValue)
+}
+
+// putICSLine replaces a property of the event, or adds it if the event has none.
+func putICSLine(ics, propName, newLine string) string {
 	if hasICSLine(ics, propName) {
 		return replaceICSPrefixed(ics, propName, newLine)
-	}
-	if escapedValue == "" {
-		return ics
 	}
 	var result []string
 	inserted := false
@@ -178,6 +183,8 @@ func isRepeating(ics string) bool {
 // icsLine is one line of a calendar file, including its folded continuations.
 type icsLine struct {
 	raw string
+	// text is the line without folds and line ending.
+	text string
 	// prop is the upper-case name of a property of the event itself, "BEGIN" for
 	// a component in it, such as an alarm, or "END" for its end. It is empty for
 	// everything else, because time zones and alarms have properties with the
@@ -187,21 +194,19 @@ type icsLine struct {
 
 func parseICSLines(ics string) []icsLine {
 	var lines []icsLine
-	var texts []string
 	for _, raw := range strings.Split(ics, "\n") {
 		text := strings.TrimRight(raw, "\r")
 		if last := len(lines) - 1; last >= 0 && (strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t")) {
 			lines[last].raw += "\n" + raw
-			texts[last] += text[1:]
+			lines[last].text += text[1:]
 			continue
 		}
-		lines = append(lines, icsLine{raw: raw})
-		texts = append(texts, text)
+		lines = append(lines, icsLine{raw: raw, text: text})
 	}
 
 	var components []string
-	for i, text := range texts {
-		text = strings.ToUpper(text)
+	for i := range lines {
+		text := strings.ToUpper(lines[i].text)
 		inEvent := len(components) > 0 && components[len(components)-1] == "VEVENT"
 		if end := strings.IndexAny(text, ":;"); inEvent && end >= 0 {
 			lines[i].prop = text[:end]
@@ -228,11 +233,17 @@ func replaceICSPrefixed(ics, propName, newLine string) string {
 	return strings.Join(result, "\n")
 }
 
-func hasICSLine(ics, propName string) bool {
+// removeICSLines removes properties of the event.
+func removeICSLines(ics string, propNames ...string) string {
+	var result []string
 	for _, line := range parseICSLines(ics) {
-		if line.prop == propName {
-			return true
+		if !slices.Contains(propNames, line.prop) {
+			result = append(result, line.raw)
 		}
 	}
-	return false
+	return strings.Join(result, "\n")
+}
+
+func hasICSLine(ics, propName string) bool {
+	return icsText(ics, propName) != ""
 }

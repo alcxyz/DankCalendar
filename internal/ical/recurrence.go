@@ -157,7 +157,7 @@ func AdjustRecurrence(ev *Event, rangeStart, rangeEnd time.Time) bool {
 }
 
 // parseEventTime parses an ISO date or datetime string as produced by
-// parseDateTime into a time.Time.
+// Time.Display into a time.Time.
 func parseEventTime(s string, loc *time.Location) time.Time {
 	if t, err := time.ParseInLocation("2006-01-02T15:04:05", s, loc); err == nil {
 		return t

@@ -19,6 +19,9 @@ as its GitHub release notes.
 - Changing one occurrence of a repeating event, or deleting it, no longer changes or deletes the whole series. The widget now says that the event repeats and has to be changed in your calendar app.
 - Saving an event that lasts several days no longer shortens it, and moving it to another day or month keeps its length.
 - Editing an event no longer damages its time zone data or the text of its reminders.
+- Changing the time of an event keeps the time zone it was made in. A start or end that you did not change stays as it is, and an end before the start is refused.
+- Events that are stored with a duration instead of an end now show their end and can be changed.
+- Turning off **All day** for an event starts from its last day, so a one-day event no longer becomes 25 hours long. Events that some apps store with an explicit date and time type no longer show as all-day events.
 - Saving an event only changes what you edited in the form. Before, it wrote back every field, which turned formatted descriptions into plain text.
 - If another app has changed an event since the widget loaded it, saving or deleting it here now stops with a message instead of overwriting that change.
 - Adding, changing or deleting an event can no longer reach the wrong calendar after your list of calendars has changed. This needs the `dankcalendar` helper from this release, so update it together with the plugin.

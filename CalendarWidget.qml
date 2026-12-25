@@ -57,6 +57,8 @@ PluginComponent {
     property var editEndDate: new Date()
     property bool editAllDay: false
     property string editOriginalDates: ""
+    // Whether the end is still the midnight after an all-day event.
+    property bool editEndIsMidnight: false
     property string editError: ""
     property string editLocation: ""
     property string editDescription: ""
@@ -318,6 +320,7 @@ PluginComponent {
         }
 
         editOriginalDates = editDateArgs().join(" ");
+        editEndIsMidnight = ev.allDay;
         showEditForm = true;
         showAddForm = false;
     }
@@ -334,6 +337,17 @@ PluginComponent {
             editEndDate = new Date(start.getTime() + (editEndDate - editStartDate));
         }
         editStartDate = start;
+    }
+
+    // Switches between an all-day event and an event with times.
+    function toggleEditAllDay() {
+        editAllDay = !editAllDay;
+        if (editAllDay || !editEndIsMidnight) return;
+        editEndIsMidnight = false;
+        // The end of an all-day event is midnight after its last day. The form
+        // shows only the time, so begin with an end on that last day.
+        var last = new Date(Math.max(editEndDate - 1, editStartDate));
+        editEndDate = new Date(last.getFullYear(), last.getMonth(), last.getDate(), editStartDate.getHours() + 1, editStartDate.getMinutes());
     }
 
     function editDateArgs() {
@@ -1614,7 +1628,7 @@ PluginComponent {
                             radius: Theme.cornerRadius
                             color: root.editAllDay ? Theme.withAlpha(Theme.primary, 0.2) : Theme.surfaceContainerHigh
                             StyledText { id: editAlldayLabel; text: "All day"; font.pixelSize: Theme.fontSizeSmall; color: root.editAllDay ? Theme.primary : Theme.surfaceVariantText; anchors.centerIn: parent }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.editAllDay = !root.editAllDay }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleEditAllDay() }
                         }
                     }
                 }

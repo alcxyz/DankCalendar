@@ -296,3 +296,23 @@ func TestSameResource(t *testing.T) {
 		}
 	}
 }
+
+func TestPutSendsCRLF(t *testing.T) {
+	var got string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = string(body)
+	}))
+	defer srv.Close()
+	client, err := NewClient(srv.URL, "user", "pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetHTTPClient(srv.Client())
+	if _, err := client.Put(srv.URL, []byte("a\nb\r\nc\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if want := "a\r\nb\r\nc\r\n"; got != want {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+}
