@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Prerequisites: [DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell) >= 1.4.0, Go 1.26.1 or newer, `secret-tool` (libsecret), `notify-send` (libnotify)
+Prerequisites: [Dux Shell (DMS)](https://github.com/duxlabs-dev/dux-shell) >= 2.0.0, Go 1.26.1 or newer, `secret-tool` (libsecret), `notify-send` (libnotify)
 
 ```bash
 git clone https://github.com/alcxyz/DankCalendar.git
@@ -18,7 +18,8 @@ go build -o dankcalendar ./cmd/dankcalendar
 For development, symlink the plugin into the DMS plugins directory:
 
 ```bash
-ln -s "$(pwd)" ~/.config/DankMaterialShell/plugins/DankCalendar
+mkdir -p ~/.config/dms/plugins
+ln -s "$(pwd)" ~/.config/dms/plugins/DankCalendar
 cp dankcalendar ~/.local/bin/
 ```
 

@@ -1,9 +1,13 @@
 # DankCalendar
 
 CalDAV calendar plugin for
-[DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell). One
+[Dux Shell (DMS, formerly DankMaterialShell)](https://github.com/duxlabs-dev/dux-shell). One
 stdlib-only Go binary talks to your CalDAV server; credentials live only in
 the system keyring.
+
+Requires DMS 2.0 or newer. On DMS 1.x use
+[0.7.2](https://github.com/alcxyz/DankCalendar/releases/tag/v0.7.2), the last version that
+supports it.
 
 ![Screenshot](docs/screenshot.png)
 
@@ -62,9 +66,9 @@ git clone --branch v0.7.2 https://github.com/alcxyz/DankCalendar.git
 cd DankCalendar
 python3 scripts/package.py --release --output dist/release
 install -Dm755 dist/release/bin/dankcalendar ~/.local/bin/dankcalendar
-mkdir -p ~/.config/DankMaterialShell/plugins/DankCalendar
+mkdir -p ~/.config/dms/plugins/DankCalendar
 cp -R dist/release/share/dms-plugins/DankCalendar/. \
-  ~/.config/DankMaterialShell/plugins/DankCalendar/
+  ~/.config/dms/plugins/DankCalendar/
 ```
 
 ## Set up an account
