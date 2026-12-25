@@ -19,7 +19,9 @@ as its GitHub release notes.
 - Changing one occurrence of a repeating event, or deleting it, no longer changes or deletes the whole series. The widget now says that the event repeats and has to be changed in your calendar app.
 - Saving an event that lasts several days no longer shortens it, and moving it to another day or month keeps its length, also in time zones where the clock skips midnight on some days.
 - Editing an event no longer damages its time zone data or the text of its reminders.
-- Changing the time of an event keeps the time zone it was made in. A start or end that you did not change stays as it is, and an end before the start is refused, for new events too. When you add an event that ends after midnight, turn on **Ends next day**. The edit form says on which day an event ends if that is not the day it starts. So are changes to or from a time when the clocks change, if the calendar cannot say exactly what is meant.
+- Changing the time of an event keeps the time zone it was made in, and a start or end that you did not change stays as it is.
+- The edit form says on which day an event ends if that is not the day it starts, and an end before the start is refused. When you add an event that ends after midnight, turn on **Ends next day**.
+- Times that the clock skips or shows twice when the clocks change are refused. So is moving an event or changing its times if the clocks change while it lasts; use your calendar app for that.
 - Events that are stored with a duration instead of an end now show their end and can be changed.
 - Turning off **All day** for an event starts at noon and ends on its last day, so a one-day event no longer becomes 25 hours long. Events that some apps store with an explicit date and time type no longer show as all-day events.
 - Saving an event only changes what you edited in the form. Before, it wrote back every field, which turned formatted descriptions into plain text.
