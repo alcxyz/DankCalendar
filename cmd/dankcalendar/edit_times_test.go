@@ -33,7 +33,7 @@ func TestChangeICSTimes(t *testing.T) {
 
 		{"duration, new end", "DTSTART:20260105T090000Z|DURATION:PT1H", at("20260105", "1000"), at("20260105", "1200"), oslo, "DTSTART:20260105T090000Z|DTEND:20260105T110000Z"},
 		{"duration, new start", "DTSTART:20260105T090000|DURATION:PT1H0M30S", at("20260105", "0915"), at("20260105", "1000"), oslo, "DTSTART:20260105T091500|DTEND:20260105T100030"},
-		{"duration to times", "DTSTART;VALUE=DATE:20260105|DURATION:P1D", at("20260105", "0900"), at("20260105", "1000"), oslo, "DTSTART;TZID=Europe/Oslo:20260105T090000|DTEND;TZID=Europe/Oslo:20260105T100000"},
+		{"duration to times", "DTSTART;VALUE=DATE:20260105|DURATION:P1D", at("20260105", "0900"), at("20260105", "1000"), oslo, "DTSTART:20260105T080000Z|DTEND:20260105T090000Z"},
 		{"no end, moved", "DTSTART:20260105T090000", at("20260106", "0900"), at("20260106", "0900"), oslo, "DTSTART:20260106T090000"},
 		{"no end, new end", "DTSTART:20260105T090000", at("20260105", "0900"), at("20260105", "1000"), oslo, "DTSTART:20260105T090000|DTEND:20260105T100000"},
 		{"end at the start", "DTSTART:20260105T090000|DTEND:20260105T100000", at("20260105", "0900"), at("20260105", "0900"), oslo, ""},
@@ -68,6 +68,33 @@ func TestChangeICSTimes(t *testing.T) {
 			}
 		} else if err != nil || got != event(tc.want) {
 			t.Errorf("%s: got %q, %v, want %q", tc.name, got, err, event(tc.want))
+		}
+	}
+}
+
+func TestChangeICSTimesInAnotherZoneThanTheComputer(t *testing.T) {
+	old := time.Local
+	defer func() { time.Local = old }()
+	event := func(times string) string { return "BEGIN:VEVENT\n" + times + "\nEND:VEVENT\n" }
+	for _, tc := range []struct {
+		name, computer, timezone, old string
+		start, end                    requestedTime
+		want                          string // "" means refused
+	}{
+		{"moved onto a clock change", "UTC", "Europe/Oslo", "DTSTART:20270327T003000Z\nDURATION:PT2H", requestedTime{"20270328", "0130"}, requestedTime{"20270328", "0330"}, ""},
+		{"moved away from a clock change", "UTC", "Europe/Oslo", "DTSTART:20270328T003000Z\nDURATION:PT2H", requestedTime{"20270330", "0130"}, requestedTime{"20270330", "0430"}, ""},
+		{"moved past a clock change", "UTC", "Europe/Oslo", "DTSTART:20270327T003000Z\nDURATION:PT2H", requestedTime{"20270329", "0130"}, requestedTime{"20270329", "0330"}, "DTSTART:20270328T233000Z\nDTEND:20270329T013000Z"},
+		{"end skipped by the computer", "Europe/Oslo", "UTC", "DTSTART:20270328T003000Z\nDTEND:20270328T023000Z", requestedTime{"20270329", "0030"}, requestedTime{"20270329", "0130"}, ""},
+		{"end shown twice by the computer", "Europe/Oslo", "UTC", "DTSTART:20271031T003000Z\nDTEND:20271031T023000Z", requestedTime{"20271101", "0030"}, requestedTime{"20271101", "0330"}, ""},
+	} {
+		computer, err := time.LoadLocation(tc.computer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Local = computer
+		got, err := changeICSTimes(event(tc.old), tc.start, tc.end, false, tc.timezone)
+		if tc.want == "" && err == nil || tc.want != "" && (err != nil || got != event(tc.want)) {
+			t.Errorf("%s: got %q, %v, want %q", tc.name, got, err, tc.want)
 		}
 	}
 }

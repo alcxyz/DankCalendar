@@ -32,6 +32,23 @@ func shownTwice(t time.Time, loc *time.Location) bool {
 	return false
 }
 
+// sameLengthInForm reports whether the widget sees the real length of an event. It
+// shows the times in the configured time zone, but calculates with them in the
+// time zone of the computer, where the clocks can change on other days. A time
+// that the clock there skips or shows twice has no certain meaning in the widget.
+func sameLengthInForm(start, end ical.Time, local *time.Location) bool {
+	const layout = "2006-01-02T15:04:05"
+	var form [2]time.Time
+	for i, shown := range []string{start.Display(local), end.Display(local)} {
+		t, err := time.ParseInLocation(layout, shown, time.Local)
+		if err != nil || t.Format(layout) != shown || shownTwice(t, time.Local) {
+			return false
+		}
+		form[i] = t
+	}
+	return form[1].Sub(form[0]) == end.T.Sub(start.T)
+}
+
 // changeICSTimes changes the start and end of an event. A start or end that
 // already is at the requested minute stays as it is. A changed one keeps its
 // form: UTC, its own time zone, or a local time without one.
@@ -79,6 +96,9 @@ func changeICSTimes(ics string, start, end requestedTime, allDay bool, timezone 
 				return "", errors.New(clockChangeError)
 			}
 		}
+		if !oldStart.AllDay && !sameLengthInForm(oldStart, oldEnd, local) || !sameLengthInForm(newStart, newEnd, local) {
+			return "", errors.New(clockChangeError)
+		}
 	}
 	// Only an event that already had no length may keep having none.
 	noLength := !newStart.AllDay && oldEnd.T.Equal(oldStart.T)
@@ -123,11 +143,8 @@ func (r requestedTime) apply(old ical.Time, allDay bool, local *time.Location) (
 		return old, errors.New(clockChangeError)
 	}
 	if old.AllDay {
-		if local.String() == "Local" {
-			// The system zone has no name to write.
-			return ical.Time{T: t, Zone: "UTC"}, nil
-		}
-		return ical.Time{T: t, Zone: local.String()}, nil
+		// A named time zone would need a definition in the file.
+		return ical.Time{T: t, Zone: "UTC"}, nil
 	}
 	if old.T.In(local).Format(minute) == t.Format(minute) {
 		return old, nil
