@@ -44,7 +44,7 @@ func cmdSetup(args []string) {
 		exitError("URL, username, and password are all required")
 	}
 
-	server, err := serverOf(*url)
+	server, err := canonicalURL(*url)
 	if err != nil {
 		exitError(err.Error())
 	}
@@ -64,28 +64,23 @@ func cmdSetup(args []string) {
 		exitError("no calendars found at " + *url)
 	}
 
-	// Detect timezone
-	tz := detectTimezone()
-
-	// Build config
-	var cals []config.Calendar
-	for _, d := range discovered {
-		cals = append(cals, config.Calendar{
-			URL:      d.URL,
-			Username: *user,
-			Server:   server,
-		})
-	}
-
-	cfg := &config.Config{
-		Timezone:  tz,
-		Calendars: cals,
-	}
-
 	// Only now is the password known to work.
 	if err := keyring.Store(passwordAccount(server, *user), pw); err != nil {
 		exitError("keyring: " + err.Error())
 	}
+
+	// Load the config last. Unlocking the keyring can take a while, and another
+	// account may have been connected meanwhile.
+	cfg, err := loadConfigOrNew()
+	if err != nil {
+		exitError("config: " + err.Error())
+	}
+	urls := make([]string, len(discovered))
+	for i, d := range discovered {
+		urls[i] = d.URL
+	}
+	applyDiscovery(cfg, server, *user, urls)
+
 	if err := config.Save(cfg); err != nil {
 		exitError("save config: " + err.Error())
 	}

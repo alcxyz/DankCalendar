@@ -110,6 +110,17 @@ PluginSettings {
 
             property string output: ""
 
+            // exited does not come if the program could not be started. When it
+            // does come, it has set the final status by the time this runs.
+            onRunningChanged: {
+                if (!running)
+                    Qt.callLater(() => {
+                        if (discover.running || account.status !== "Connecting...")
+                            return;
+                        account.failed = true;
+                        account.status = "Could not start the dankcalendar helper. Check that it is installed.";
+                    });
+            }
             onStarted: {
                 write(passwordField.text + "\n");
                 // Closing stdin sends EOF so the CLI's stdin read completes.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"net/url"
 
 	"github.com/alcxyz/DankCalendar/internal/config"
 	"github.com/alcxyz/DankCalendar/internal/ical"
@@ -43,15 +42,12 @@ func cmdDelete(args []string) {
 		exitError(err.Error())
 	}
 
-	calURL := cal.URL
-	if calURL[len(calURL)-1] != '/' {
-		calURL += "/"
+	target, err := eventURL(cal, *filename)
+	if err != nil {
+		exitError(err.Error())
 	}
-	base, _ := url.Parse(calURL)
-	ref, _ := url.Parse(*filename)
-	eventURL := base.ResolveReference(ref).String()
 
-	status, err := client.Delete(eventURL)
+	status, err := client.Delete(target)
 	if err != nil {
 		exitError("DELETE: " + err.Error())
 	}

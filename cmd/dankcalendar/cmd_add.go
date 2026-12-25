@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"net/url"
 	"os"
 	"time"
 
@@ -76,24 +75,17 @@ func cmdAdd(args []string) {
 	filename := uid + ".ics"
 	icsData := ical.BuildVEvent(uid, *summary, *location, *description, cfg.Timezone, start, end, *allDay)
 
-	// Resolve event URL
-	calURL := cal.URL
-	if calURL[len(calURL)-1] != '/' {
-		calURL += "/"
-	}
-	base, err := url.Parse(calURL)
+	target, err := eventURL(cal, filename)
 	if err != nil {
-		exitError("invalid calendar URL: " + err.Error())
+		exitError(err.Error())
 	}
-	ref, _ := url.Parse(filename)
-	eventURL := base.ResolveReference(ref).String()
 
 	client, err := newCalendarClient(context.Background(), cfg, cal)
 	if err != nil {
 		exitError(err.Error())
 	}
 
-	status, err := client.Put(eventURL, []byte(icsData))
+	status, err := client.Put(target, []byte(icsData))
 	if err != nil {
 		exitError("PUT: " + err.Error())
 	}

@@ -58,6 +58,46 @@ func TestApplyDiscoveryKeepsOlderCalendarsOnOtherHosts(t *testing.T) {
 	}
 }
 
+func TestApplyDiscoveryIgnoresDefaultPort(t *testing.T) {
+	const plain, withPort = "https://a.example/dav/me/", "https://A.example:443/dav/me/"
+	for _, tc := range []struct{ old, found string }{{plain, withPort}, {withPort, plain}} {
+		cfg := &config.Config{Calendars: []config.Calendar{
+			{URL: tc.old + "work/", Username: "me", Name: "Work"},
+			{URL: tc.old + "deleted/", Username: "me"},
+		}}
+
+		applyDiscovery(cfg, "https://a.example", "me", []string{tc.found + "home/", tc.found + "work/"})
+
+		want := []config.Calendar{
+			{URL: tc.old + "work/", Username: "me", Name: "Work", Server: "https://a.example"},
+			{URL: tc.found + "home/", Username: "me", Server: "https://a.example"},
+		}
+		if !reflect.DeepEqual(cfg.Calendars, want) {
+			t.Errorf("from %s to %s: Calendars = %+v, want %+v", tc.old, tc.found, cfg.Calendars, want)
+		}
+	}
+}
+
+func TestApplyDiscoveryKeepsCalendarsThatDifferInQuery(t *testing.T) {
+	cfg := &config.Config{Calendars: []config.Calendar{
+		{URL: "https://a.example:443/dav/cal/?id=work", Username: "me"},
+		{URL: "https://a.example:443/dav/cal/?id=home", Username: "me"},
+	}}
+
+	applyDiscovery(cfg, "https://a.example", "me", []string{
+		"https://a.example/dav/cal/?id=new", "https://a.example/dav/cal/?id=home", "https://a.example/dav/cal/?id=work",
+	})
+
+	want := []config.Calendar{
+		{URL: "https://a.example:443/dav/cal/?id=work", Username: "me", Server: "https://a.example"},
+		{URL: "https://a.example:443/dav/cal/?id=home", Username: "me", Server: "https://a.example"},
+		{URL: "https://a.example/dav/cal/?id=new", Username: "me", Server: "https://a.example"},
+	}
+	if !reflect.DeepEqual(cfg.Calendars, want) {
+		t.Errorf("Calendars = %+v, want %+v", cfg.Calendars, want)
+	}
+}
+
 func TestLoadConfigOrNewRejectsDamagedConfig(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if cfg, err := loadConfigOrNew(); err != nil || len(cfg.Calendars) != 0 {

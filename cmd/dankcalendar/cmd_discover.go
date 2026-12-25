@@ -4,10 +4,7 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"net/url"
 	"os"
-	"path"
-	"slices"
 	"strings"
 
 	"github.com/alcxyz/DankCalendar/internal/caldav"
@@ -48,7 +45,7 @@ func cmdDiscover(args []string) {
 		exitError(err.Error())
 	}
 
-	server, err := serverOf(*serverURL)
+	server, err := canonicalURL(*serverURL)
 	if err != nil {
 		exitError(err.Error())
 	}
@@ -72,6 +69,14 @@ func cmdDiscover(args []string) {
 		return
 	}
 
+	// Only now is the password known to work. Storing it earlier would replace
+	// a working one after a typing mistake.
+	if err := keyring.Store(passwordAccount(server, *user), password); err != nil {
+		exitError("keyring: " + err.Error())
+	}
+
+	// Load the config last. Unlocking the keyring can take a while, and another
+	// account may have been connected meanwhile.
 	cfg := &config.Config{Timezone: detectTimezone()}
 	if *appendMode {
 		if cfg, err = loadConfigOrNew(); err != nil {
@@ -84,11 +89,6 @@ func cmdDiscover(args []string) {
 	}
 	applyDiscovery(cfg, server, *user, urls)
 
-	// Only now is the password known to work. Storing it earlier would replace
-	// a working one after a typing mistake.
-	if err := keyring.Store(passwordAccount(server, *user), password); err != nil {
-		exitError("keyring: " + err.Error())
-	}
 	if err := config.Save(cfg); err != nil {
 		exitError("save config: " + err.Error())
 	}
@@ -116,13 +116,14 @@ func loadConfigOrNew() (*config.Config, error) {
 
 // applyDiscovery makes urls the user's calendars on one server and keeps
 // everything else in cfg, including Google accounts with the same address.
-// Known calendars keep their place, because the widget refers to calendars by
-// their index.
+// Known calendars keep their place, because --calendar refers to them by index.
 func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
 	missing := make(map[string]bool)
+	found := make(map[string]bool)
 	collections := make(map[string]bool)
 	for _, url := range urls {
-		missing[url] = true
+		missing[calendarKey(url)] = true
+		found[calendarKey(url)] = true
 		collections[collectionOf(url)] = true
 	}
 	var calendars []config.Calendar
@@ -131,8 +132,9 @@ func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
 			calendars = append(calendars, c)
 			continue
 		}
-		if missing[c.URL] {
-			delete(missing, c.URL)
+		key := calendarKey(c.URL)
+		if missing[key] {
+			delete(missing, key)
 			c.Server = server
 			calendars = append(calendars, c)
 			continue
@@ -140,23 +142,41 @@ func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
 		// Calendars from before 0.7.2 have no server. They belong to this one if
 		// they are in the same collection as a discovered calendar.
 		sameServer := c.Server == server || c.Server == "" && collections[collectionOf(c.URL)]
-		if !sameServer && !slices.Contains(urls, c.URL) {
+		if !sameServer && !found[key] {
 			calendars = append(calendars, c)
 		}
 	}
 	for _, url := range urls {
-		if missing[url] {
+		if missing[calendarKey(url)] {
+			delete(missing, calendarKey(url))
 			calendars = append(calendars, config.Calendar{URL: url, Username: user, Server: server})
 		}
 	}
 	cfg.Calendars = calendars
 }
 
-// collectionOf returns the URL of the collection that contains a calendar.
-func collectionOf(calendarURL string) string {
-	u, err := url.Parse(calendarURL)
+// calendarKey returns a calendar URL in the form used to compare calendars. The
+// query is part of it, because it can be all that tells two calendars apart.
+func calendarKey(calendarURL string) string {
+	key, err := canonicalURL(calendarURL)
 	if err != nil {
 		return calendarURL
 	}
-	return u.Scheme + "://" + u.Host + path.Dir(strings.TrimRight(u.EscapedPath(), "/"))
+	if _, query, ok := strings.Cut(calendarURL, "?"); ok {
+		key += "?" + query
+	}
+	return key
+}
+
+// collectionOf returns the URL of the collection that contains a calendar.
+func collectionOf(calendarURL string) string {
+	key, err := canonicalURL(calendarURL)
+	if err != nil {
+		return calendarURL
+	}
+	host := strings.Index(key, "://") + len("://")
+	if i := strings.LastIndex(key, "/"); i >= host {
+		return key[:i]
+	}
+	return key
 }

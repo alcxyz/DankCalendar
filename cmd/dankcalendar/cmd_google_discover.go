@@ -63,6 +63,10 @@ func cmdGoogleDiscover(args []string) {
 		return
 	}
 
+	// Signing in can take minutes, and the config may have changed meanwhile.
+	if cfg, err = loadConfigOrNew(); err != nil {
+		exitError("config: " + err.Error())
+	}
 	names := applyGoogleDiscovery(cfg, *account, *clientID, discovered)
 
 	if err := config.Save(cfg); err != nil {

@@ -126,11 +126,11 @@ func TestNewCalendarClientPropagatesTokenError(t *testing.T) {
 func TestPasswordsAreKeptPerServer(t *testing.T) {
 	entries := map[string]string{"me": "before-0.7.2"}
 	for rawURL, password := range map[string]string{
-		"https://A.example/work/":    "for-work",
-		"https://a.example/personal": "for-personal",
-		"https://b.example:8443":     "for-b",
+		"https://A.example:443/work/": "for-work",
+		"https://a.example/personal":  "for-personal",
+		"https://b.example:8443":      "for-b",
 	} {
-		server, err := serverOf(rawURL)
+		server, err := canonicalURL(rawURL)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,6 +185,24 @@ func TestSelectCalendar(t *testing.T) {
 		got, err := selectCalendar(cfg, tc.index, tc.id)
 		if (err != nil) != tc.fails || got != tc.want {
 			t.Errorf("%s: %+v, %v", tc.name, got, err)
+		}
+	}
+}
+
+func TestEventURL(t *testing.T) {
+	for calendar, want := range map[string]string{
+		"https://a.example/dav/cal/":            "https://a.example/dav/cal/1.ics",
+		"https://a.example/dav/cal":             "https://a.example/dav/cal/1.ics",
+		"https://a.example":                     "https://a.example/1.ics",
+		"https://a.example/dav/me%40b.example/": "https://a.example/dav/me%40b.example/1.ics",
+		"https://a.example/dav/private%2F":      "https://a.example/dav/private%2F/1.ics",
+		"https://a.example/dav/private%2F/":     "https://a.example/dav/private%2F/1.ics",
+		"https://a.example/dav/cal/?id=private": "",
+		"https://a.example/dav/cal?id=private":  "",
+	} {
+		got, err := eventURL(config.Calendar{URL: calendar}, "1.ics")
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("eventURL(%q) = %q, %v, want %q", calendar, got, err, want)
 		}
 	}
 }

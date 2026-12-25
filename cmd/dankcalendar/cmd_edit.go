@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/alcxyz/DankCalendar/internal/config"
@@ -52,17 +51,13 @@ func cmdEdit(args []string) {
 		exitError(err.Error())
 	}
 
-	// Build event URL
-	calURL := cal.URL
-	if calURL[len(calURL)-1] != '/' {
-		calURL += "/"
+	target, err := eventURL(cal, *filename)
+	if err != nil {
+		exitError(err.Error())
 	}
-	base, _ := url.Parse(calURL)
-	ref, _ := url.Parse(*filename)
-	eventURL := base.ResolveReference(ref).String()
 
 	// GET current ICS
-	icsBytes, err := client.Get(eventURL)
+	icsBytes, err := client.Get(target)
 	if err != nil {
 		exitError("fetch event: " + err.Error())
 	}
@@ -94,7 +89,7 @@ func cmdEdit(args []string) {
 	}
 
 	// PUT back
-	status, err := client.Put(eventURL, []byte(icsData))
+	status, err := client.Put(target, []byte(icsData))
 	if err != nil {
 		exitError("PUT: " + err.Error())
 	}

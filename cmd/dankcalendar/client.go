@@ -57,14 +57,33 @@ func passwordAccount(server, username string) string {
 	return username + " " + server
 }
 
-// serverOf returns a server URL in the form that identifies the server. The path
-// is part of it, because one host can have several servers.
-func serverOf(rawURL string) (string, error) {
+// canonicalURL returns a server or calendar URL in the form used to compare
+// addresses: a lower-case host, no default port and no slash at the end.
+func canonicalURL(rawURL string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", err
 	}
-	return strings.ToLower(u.Scheme+"://"+u.Host) + strings.TrimRight(u.EscapedPath(), "/"), nil
+	host := strings.TrimSuffix(strings.ToLower(u.Host), ":443")
+	return strings.ToLower(u.Scheme) + "://" + host + strings.TrimRight(u.EscapedPath(), "/"), nil
+}
+
+// eventURL returns the address of an event file in a calendar. It refuses a
+// calendar whose address has a query, because where its events belong is not
+// known and a guess could write to another calendar.
+func eventURL(cal config.Calendar, filename string) (string, error) {
+	if strings.ContainsAny(cal.URL, "?#") {
+		return "", errors.New("changing events is not supported for a calendar with a query in its address")
+	}
+	base, err := url.Parse(strings.TrimSuffix(cal.URL, "/") + "/")
+	if err != nil {
+		return "", fmt.Errorf("invalid calendar URL: %w", err)
+	}
+	ref, err := url.Parse(filename)
+	if err != nil {
+		return "", fmt.Errorf("invalid event filename: %w", err)
+	}
+	return base.ResolveReference(ref).String(), nil
 }
 
 func newCalendarClient(ctx context.Context, cfg *config.Config, cal config.Calendar) (*caldav.Client, error) {

@@ -66,6 +66,7 @@ assert_contains "help shows google-discover command" "google-discover" "$HELP"
 
 VERSION_OUT=$(./dankcalendar --version 2>&1)
 assert_eq "version output matches plugin.json" "$VERSION" "$VERSION_OUT"
+assert_eq "README installs this version" "2" "$(grep -cE "(DankCalendar/|--branch )v${VERSION//./\\.}\b" README.md)"
 
 # ── JSON error output ───────────────────────────────────────────────
 
