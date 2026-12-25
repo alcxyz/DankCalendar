@@ -57,6 +57,15 @@ func passwordAccount(server, username string) string {
 	return username + " " + server
 }
 
+// serverID returns the server URL that a password belongs to. A query is
+// refused, because it could choose between servers but is not part of the ID.
+func serverID(rawURL string) (string, error) {
+	if strings.ContainsAny(rawURL, "?#") {
+		return "", errors.New("enter the server URL without a query or fragment (? or #)")
+	}
+	return canonicalURL(rawURL)
+}
+
 // canonicalURL returns a server or calendar URL in the form used to compare
 // addresses: a lower-case host, no default port and no slash at the end.
 func canonicalURL(rawURL string) (string, error) {

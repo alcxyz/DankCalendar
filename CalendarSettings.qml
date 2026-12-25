@@ -143,13 +143,17 @@ PluginSettings {
                 // Tells a running widget to load the new calendars now.
                 root.saveValue("accountConnectedAt", Date.now());
                 account.status = "Connected. Calendars found: " + result.calendars.length + ".";
+                if (result.older > 0)
+                    account.status += " Older calendars with this username that were not found on this server: " + result.older
+                        + ". They still use the password from before. If you no longer need them, remove them from the config file below.";
             }
         }
     }
 
     StyledText {
         width: parent.width
-        text: "Config file: <a href=\"file://" + Quickshell.env("HOME") + "/.config/dankcalendar/config.json\">" + Quickshell.env("HOME") + "/.config/dankcalendar/config.json</a>"
+        readonly property string path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/dankcalendar/config.json"
+        text: "Config file: <a href=\"file://" + path + "\">" + path + "</a>"
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap

@@ -129,12 +129,17 @@ func TestPasswordsAreKeptPerServer(t *testing.T) {
 		"https://A.example:443/work/": "for-work",
 		"https://a.example/personal":  "for-personal",
 		"https://b.example:8443":      "for-b",
+		"https://d.example/a;b":       "for-plain",
+		"https://d.example/a%3Bb":     "for-escaped",
 	} {
-		server, err := canonicalURL(rawURL)
+		server, err := serverID(rawURL)
 		if err != nil {
 			t.Fatal(err)
 		}
 		entries[passwordAccount(server, "me")] = password
+	}
+	if server, err := serverID("https://a.example/dav?path=/blue/"); err == nil {
+		t.Errorf("a server URL with a query was accepted as %q", server)
 	}
 	oldLookup := lookupBasicPassword
 	t.Cleanup(func() { lookupBasicPassword = oldLookup })
@@ -150,6 +155,8 @@ func TestPasswordsAreKeptPerServer(t *testing.T) {
 		{"https://a.example/personal", "for-personal"},
 		{"https://b.example:8443", "for-b"},
 		{"https://c.example", ""},
+		{"https://d.example/a;b", "for-plain"},
+		{"https://d.example/a%3Bb", "for-escaped"},
 	} {
 		cal := config.Calendar{URL: "https://cal.example/1", Username: "me", Server: tc.server}
 		if _, err := newCalendarClient(context.Background(), &config.Config{}, cal); err != nil {

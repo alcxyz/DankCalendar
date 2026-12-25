@@ -7,6 +7,9 @@ import (
 )
 
 func TestChangeICSTimes(t *testing.T) {
+	old := time.Local
+	defer func() { time.Local = old }()
+	time.Local = time.UTC
 	at := func(date, clock string) requestedTime { return requestedTime{date, clock} }
 	day := func(date string) requestedTime { return requestedTime{date, ""} }
 	none := requestedTime{}

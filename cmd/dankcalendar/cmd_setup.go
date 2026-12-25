@@ -44,7 +44,7 @@ func cmdSetup(args []string) {
 		exitError("URL, username, and password are all required")
 	}
 
-	server, err := canonicalURL(*url)
+	server, err := serverID(*url)
 	if err != nil {
 		exitError(err.Error())
 	}
@@ -79,7 +79,7 @@ func cmdSetup(args []string) {
 	for i, d := range discovered {
 		urls[i] = d.URL
 	}
-	applyDiscovery(cfg, server, *user, urls)
+	older := applyDiscovery(cfg, server, *user, urls)
 
 	if err := config.Save(cfg); err != nil {
 		exitError("save config: " + err.Error())
@@ -93,6 +93,7 @@ func cmdSetup(args []string) {
 	output.JSON(map[string]any{
 		"success":   true,
 		"calendars": names,
+		"older":     older,
 	})
 }
 

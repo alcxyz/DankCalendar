@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
@@ -45,7 +46,7 @@ func cmdDiscover(args []string) {
 		exitError(err.Error())
 	}
 
-	server, err := canonicalURL(*serverURL)
+	server, err := serverID(*serverURL)
 	if err != nil {
 		exitError(err.Error())
 	}
@@ -87,7 +88,7 @@ func cmdDiscover(args []string) {
 	for i, d := range discovered {
 		urls[i] = d.URL
 	}
-	applyDiscovery(cfg, server, *user, urls)
+	older := applyDiscovery(cfg, server, *user, urls)
 
 	if err := config.Save(cfg); err != nil {
 		exitError("save config: " + err.Error())
@@ -101,6 +102,7 @@ func cmdDiscover(args []string) {
 	output.JSON(map[string]any{
 		"success":   true,
 		"calendars": names,
+		"older":     older,
 	})
 }
 
@@ -117,43 +119,92 @@ func loadConfigOrNew() (*config.Config, error) {
 // applyDiscovery makes urls the user's calendars on one server and keeps
 // everything else in cfg, including Google accounts with the same address.
 // Known calendars keep their place, because --calendar refers to them by index.
-func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
-	missing := make(map[string]bool)
-	found := make(map[string]string)
+// It returns how many of the user's calendars from before 0.7.2 it kept because
+// they can belong to another server. They still use the password stored under the
+// username alone.
+func applyDiscovery(cfg *config.Config, server, user string, urls []string) (older int) {
+	missing := make(map[string]string)
+	found := make(map[string]bool)
 	collections := make(map[string]bool)
 	for _, url := range urls {
-		missing[calendarKey(url)] = true
-		found[calendarKey(url)] = url
+		missing[calendarKey(url)] = url
+		found[calendarKey(url)] = true
 		collections[collectionOf(url)] = true
 	}
-	var calendars []config.Calendar
+
+	// Calendars of other users and servers stay as they are. The same calendar
+	// listed twice is kept once, so that it cannot be matched twice below.
+	mine := func(c config.Calendar) bool {
+		return c.Username == user && c.Auth != "google-oauth" &&
+			(found[calendarKey(c.URL)] || belongsTo(c, server, collections))
+	}
+	seen := make(map[string]bool)
+	var old []config.Calendar
 	for _, c := range cfg.Calendars {
-		if c.Username != user || c.Auth == "google-oauth" {
-			calendars = append(calendars, c)
-			continue
+		if mine(c) {
+			if seen[calendarKey(c.URL)] {
+				continue
+			}
+			seen[calendarKey(c.URL)] = true
 		}
-		key := calendarKey(c.URL)
-		if missing[key] {
-			delete(missing, key)
-			c.URL = found[key]
-			c.Server = server
-			calendars = append(calendars, c)
-			continue
-		}
-		// Calendars from before 0.7.2 have no server. They belong to this one if
-		// they are in the same collection as a discovered calendar.
-		sameServer := c.Server == server || c.Server == "" && collections[collectionOf(c.URL)]
-		if !sameServer && found[key] == "" {
-			calendars = append(calendars, c)
+		old = append(old, c)
+	}
+
+	// First match the calendars whose address is the same as before.
+	matches := make(map[int]string)
+	for i, c := range old {
+		if url := missing[calendarKey(c.URL)]; url != "" && mine(c) {
+			matches[i] = url
+			delete(missing, calendarKey(url))
 		}
 	}
+
+	// The server may now escape other characters in its addresses. Match the rest
+	// without regard to that, but only if there is one candidate on each side.
+	oldByPlainKey := make(map[string][]int)
+	for i, c := range old {
+		if matches[i] == "" && mine(c) {
+			oldByPlainKey[plainKey(c.URL)] = append(oldByPlainKey[plainKey(c.URL)], i)
+		}
+	}
+	newByPlainKey := make(map[string][]string)
+	for _, url := range missing {
+		newByPlainKey[plainKey(url)] = append(newByPlainKey[plainKey(url)], url)
+	}
+	for key, candidates := range oldByPlainKey {
+		if len(candidates) == 1 && len(newByPlainKey[key]) == 1 {
+			matches[candidates[0]] = newByPlainKey[key][0]
+			delete(missing, calendarKey(newByPlainKey[key][0]))
+		}
+	}
+
+	var calendars []config.Calendar
+	for i, c := range old {
+		if matches[i] != "" {
+			c.URL = matches[i]
+			c.Server = server
+		} else if mine(c) {
+			continue // No longer on the server.
+		} else if c.Username == user && c.Auth != "google-oauth" && c.Server == "" {
+			older++
+		}
+		calendars = append(calendars, c)
+	}
 	for _, url := range urls {
-		if missing[calendarKey(url)] {
+		if missing[calendarKey(url)] != "" {
 			delete(missing, calendarKey(url))
 			calendars = append(calendars, config.Calendar{URL: url, Username: user, Server: server})
 		}
 	}
 	cfg.Calendars = calendars
+	return older
+}
+
+// belongsTo reports whether a calendar is on the server that was discovered.
+// Calendars from before 0.7.2 have no server. They belong to this one if they
+// are in the same collection as a discovered calendar.
+func belongsTo(c config.Calendar, server string, collections map[string]bool) bool {
+	return c.Server == server || c.Server == "" && collections[collectionOf(c.URL)]
 }
 
 // calendarKey returns a calendar URL in the form used to compare calendars. The
@@ -169,12 +220,26 @@ func calendarKey(calendarURL string) string {
 	return key
 }
 
-// collectionOf returns the URL of the collection that contains a calendar.
-func collectionOf(calendarURL string) string {
-	key, err := canonicalURL(calendarURL)
-	if err != nil {
-		return calendarURL
+// plainKey is calendarKey without regard to which characters are escaped. An
+// escaped slash still does not separate parts of the path.
+func plainKey(calendarURL string) string {
+	path, query, hasQuery := strings.Cut(calendarKey(calendarURL), "?")
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		if plain, err := url.PathUnescape(segment); err == nil {
+			segments[i] = url.PathEscape(plain)
+		}
 	}
+	key := strings.Join(segments, "/")
+	if hasQuery {
+		key += "?" + query
+	}
+	return key
+}
+
+// collectionOf returns the plain key of the collection that contains a calendar.
+func collectionOf(calendarURL string) string {
+	key, _, _ := strings.Cut(plainKey(calendarURL), "?")
 	host := strings.Index(key, "://") + len("://")
 	if i := strings.LastIndex(key, "/"); i >= host {
 		return key[:i]
