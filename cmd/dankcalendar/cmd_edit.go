@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"strings"
@@ -24,6 +25,7 @@ func cmdEdit(args []string) {
 	location := fs.String("location", "", "new location (use empty string to clear)")
 	description := fs.String("description", "", "new description (use empty string to clear)")
 	allDay := fs.Bool("all-day", false, "convert to all-day event")
+	listed := fs.String("etag", "", "event version from list; the server refuses the change if the event is newer")
 	fs.Parse(args)
 
 	if *filename == "" {
@@ -56,12 +58,22 @@ func cmdEdit(args []string) {
 		exitError(err.Error())
 	}
 
-	// GET current ICS
-	icsBytes, err := client.Get(target)
+	// Read the current event
+	event, err := client.ReadEvent(cal.URL, target)
 	if err != nil {
 		exitError("fetch event: " + err.Error())
 	}
-	icsData := string(icsBytes)
+	icsData := event.ICSData
+	if isRepeating(icsData) {
+		exitError(repeatingError)
+	}
+	etag := event.ETag
+	if flagProvided(fs, "etag") {
+		etag = *listed
+	}
+	if err := checkVersion(etag, event.ETag); err != nil {
+		exitError(err.Error())
+	}
 
 	// Apply modifications
 	if *title != "" {
@@ -89,7 +101,7 @@ func cmdEdit(args []string) {
 	}
 
 	// PUT back
-	status, err := client.Put(target, []byte(icsData))
+	status, err := client.Put(target, []byte(icsData), etag)
 	if err != nil {
 		exitError("PUT: " + err.Error())
 	}
@@ -98,21 +110,34 @@ func cmdEdit(args []string) {
 		output.JSON(map[string]any{"success": true})
 	} else {
 		msg := fmt.Sprintf("server returned %d", status)
-		if status == 403 {
+		switch status {
+		case 403:
 			msg = "this calendar is read-only"
+		case 412:
+			msg = changedError
 		}
 		output.JSON(map[string]any{"success": false, "error": msg})
 	}
 }
 
 func setICSProperty(ics, propName, escapedValue string) string {
+	newLine := propName + ":" + escapedValue
 	if hasICSLine(ics, propName) {
-		return replaceICSPrefixed(ics, propName, propName+":"+escapedValue)
+		return replaceICSPrefixed(ics, propName, newLine)
 	}
 	if escapedValue == "" {
 		return ics
 	}
-	return strings.Replace(ics, "END:VEVENT", propName+":"+escapedValue+"\nEND:VEVENT", 1)
+	var result []string
+	inserted := false
+	for _, line := range parseICSLines(ics) {
+		if !inserted && (line.prop == "BEGIN" || line.prop == "END") {
+			result = append(result, newLine)
+			inserted = true
+		}
+		result = append(result, line.raw)
+	}
+	return strings.Join(result, "\n")
 }
 
 func flagProvided(fs *flag.FlagSet, name string) bool {
@@ -125,33 +150,87 @@ func flagProvided(fs *flag.FlagSet, name string) bool {
 	return provided
 }
 
-// replaceICSPrefixed replaces a line starting with propName (which may have params).
+// repeatingError explains why repeating events cannot be changed. The widget
+// shows single occurrences, but the file it would change holds all of them.
+const repeatingError = "This event repeats. Change it in your calendar app, because a change here would affect every occurrence."
+
+// changedError explains a request that the server refused because of its ETag.
+const changedError = "This event was changed by another app. Close the form and open the event again."
+
+// checkVersion makes sure that a change is based on the version that was just
+// read and checked. CalDAV requires a strong ETag. Without one, a change could
+// overwrite the change of another app.
+func checkVersion(etag, read string) error {
+	if !strings.HasPrefix(etag, `"`) {
+		return errors.New("the server does not say which version of the event this is")
+	}
+	if etag != read {
+		return errors.New(changedError)
+	}
+	return nil
+}
+
+// isRepeating reports whether a calendar file holds more than one occurrence.
+func isRepeating(ics string) bool {
+	return hasICSLine(ics, "RRULE") || hasICSLine(ics, "RDATE") || hasICSLine(ics, "RECURRENCE-ID")
+}
+
+// icsLine is one line of a calendar file, including its folded continuations.
+type icsLine struct {
+	raw string
+	// prop is the upper-case name of a property of the event itself, "BEGIN" for
+	// a component in it, such as an alarm, or "END" for its end. It is empty for
+	// everything else, because time zones and alarms have properties with the
+	// same names, such as DTSTART.
+	prop string
+}
+
+func parseICSLines(ics string) []icsLine {
+	var lines []icsLine
+	var texts []string
+	for _, raw := range strings.Split(ics, "\n") {
+		text := strings.TrimRight(raw, "\r")
+		if last := len(lines) - 1; last >= 0 && (strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t")) {
+			lines[last].raw += "\n" + raw
+			texts[last] += text[1:]
+			continue
+		}
+		lines = append(lines, icsLine{raw: raw})
+		texts = append(texts, text)
+	}
+
+	var components []string
+	for i, text := range texts {
+		text = strings.ToUpper(text)
+		inEvent := len(components) > 0 && components[len(components)-1] == "VEVENT"
+		if end := strings.IndexAny(text, ":;"); inEvent && end >= 0 {
+			lines[i].prop = text[:end]
+		}
+		if component, ok := strings.CutPrefix(text, "BEGIN:"); ok {
+			components = append(components, component)
+		} else if strings.HasPrefix(text, "END:") && len(components) > 0 {
+			components = components[:len(components)-1]
+		}
+	}
+	return lines
+}
+
+// replaceICSPrefixed replaces a property of the event, which may have params.
 func replaceICSPrefixed(ics, propName, newLine string) string {
 	var result []string
-	skipFolded := false
-	for _, line := range strings.Split(ics, "\n") {
-		if skipFolded {
-			if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-				continue
-			}
-			skipFolded = false
-		}
-
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, propName+";") || strings.HasPrefix(trimmed, propName+":") {
+	for _, line := range parseICSLines(ics) {
+		if line.prop == propName {
 			result = append(result, newLine)
-			skipFolded = true
 		} else {
-			result = append(result, line)
+			result = append(result, line.raw)
 		}
 	}
 	return strings.Join(result, "\n")
 }
 
 func hasICSLine(ics, propName string) bool {
-	for _, line := range strings.Split(ics, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, propName+":") || strings.HasPrefix(trimmed, propName+";") {
+	for _, line := range parseICSLines(ics) {
+		if line.prop == propName {
 			return true
 		}
 	}

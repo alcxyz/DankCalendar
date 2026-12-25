@@ -140,10 +140,11 @@ func (c *Client) Report(calURL, body string) ([]byte, error) {
 	return data, nil
 }
 
-func (c *Client) Put(rawURL string, icsData []byte) (int, error) {
-	headers := map[string]string{
-		"Content-Type": "text/calendar; charset=utf-8",
-	}
+// Put writes an event. With the ETag of a known version, the server refuses the request
+// with status 412 if the event has changed since that version.
+func (c *Client) Put(rawURL string, icsData []byte, etag string) (int, error) {
+	headers := ifMatch(etag)
+	headers["Content-Type"] = "text/calendar; charset=utf-8"
 	resp, err := c.do("PUT", rawURL, string(icsData), headers)
 	if err != nil {
 		return 0, err
@@ -152,8 +153,9 @@ func (c *Client) Put(rawURL string, icsData []byte) (int, error) {
 	return resp.StatusCode, nil
 }
 
-func (c *Client) Delete(rawURL string) (int, error) {
-	resp, err := c.do("DELETE", rawURL, "", nil)
+// Delete deletes an event. The ETag works as in Put.
+func (c *Client) Delete(rawURL, etag string) (int, error) {
+	resp, err := c.do("DELETE", rawURL, "", ifMatch(etag))
 	if err != nil {
 		return 0, err
 	}
@@ -161,16 +163,12 @@ func (c *Client) Delete(rawURL string) (int, error) {
 	return resp.StatusCode, nil
 }
 
-func (c *Client) Get(rawURL string) ([]byte, error) {
-	resp, err := c.do("GET", rawURL, "", nil)
-	if err != nil {
-		return nil, err
+func ifMatch(etag string) map[string]string {
+	headers := make(map[string]string)
+	if etag != "" {
+		headers["If-Match"] = etag
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("GET %s: %d", rawURL, resp.StatusCode)
-	}
-	return io.ReadAll(resp.Body)
+	return headers
 }
 
 // safeRedirect resolves a redirect Location against the current URL and

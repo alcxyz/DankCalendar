@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Prerequisites: [DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell) >= 1.4.0, Go 1.22+, `secret-tool` (libsecret), `notify-send` (libnotify)
+Prerequisites: [DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell) >= 1.4.0, Go 1.26.1 or newer, `secret-tool` (libsecret), `notify-send` (libnotify)
 
 ```bash
 git clone https://github.com/alcxyz/DankCalendar.git

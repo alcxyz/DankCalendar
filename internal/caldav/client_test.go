@@ -2,8 +2,11 @@ package caldav
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -24,7 +27,7 @@ func TestNewClientWithAuthAuthorizesRequests(t *testing.T) {
 	}
 	client.http = srv.Client()
 
-	status, err := client.Delete(srv.URL + "/event.ics")
+	status, err := client.Delete(srv.URL+"/event.ics", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +53,7 @@ func TestNewClientPreservesBasicAuth(t *testing.T) {
 	}
 	client.http = srv.Client()
 
-	if _, err := client.Get(srv.URL + "/event.ics"); err != nil {
+	if _, err := client.Delete(srv.URL+"/event.ics", ""); err != nil {
 		t.Fatal(err)
 	}
 	const want = "Basic dXNlcjpwYXNz"
@@ -197,6 +200,99 @@ func TestHasWritePrivilege(t *testing.T) {
 	} {
 		if got := hasWritePrivilege([]byte(xml)); got != want {
 			t.Errorf("%s: %v, want %v", xml, got, want)
+		}
+	}
+}
+
+func TestChangesOnlyTheVersionThatWasRead(t *testing.T) {
+	etag := `"1"`
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "REPORT" {
+			body, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(body), "/a&amp;b.ics</d:href>") {
+				t.Errorf("request without the event path: %s", body)
+			}
+			fmt.Fprintf(w, `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/cal/me@b.example/a&amp;b.ics</d:href><d:propstat><d:prop><d:getetag>%s</d:getetag><c:calendar-data>data</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>`, etag)
+			return
+		}
+		if match := r.Header.Get("If-Match"); match != "" && match != etag {
+			w.WriteHeader(http.StatusPreconditionFailed)
+		}
+	}))
+	defer srv.Close()
+	client, err := NewClient(srv.URL, "user", "pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetHTTPClient(srv.Client())
+
+	event, err := client.ReadEvent(srv.URL, srv.URL+"/cal/me%40b.example/a&b.ics")
+	if err != nil || event.ICSData != "data" {
+		t.Fatalf("ReadEvent = %+v, %v", event, err)
+	}
+	read := event.ETag
+	if other, err := client.ReadEvent(srv.URL, srv.URL+"/work/a&b.ics"); err == nil {
+		t.Errorf("ReadEvent accepted an event of another calendar: %+v", other)
+	}
+	for _, tc := range []struct {
+		current string
+		want    int
+	}{{`"1"`, 200}, {`"2"`, 412}} {
+		etag = tc.current
+		if status, err := client.Put(srv.URL, []byte("x"), read); err != nil || status != tc.want {
+			t.Errorf("Put of version %s, now %s: %d, %v, want %d", read, etag, status, err, tc.want)
+		}
+		if status, err := client.Delete(srv.URL, read); err != nil || status != tc.want {
+			t.Errorf("Delete of version %s, now %s: %d, %v, want %d", read, etag, status, err, tc.want)
+		}
+	}
+}
+
+func TestExtractEventsCombinesPropertyGroups(t *testing.T) {
+	const data = `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+<d:response><d:href>/1.ics</d:href>
+<d:propstat><d:prop><d:getetag>"1"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+<d:propstat><d:prop><c:calendar-data>one</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+</d:response>
+<d:response><d:href>/2.ics</d:href>
+<d:propstat><d:prop><d:getetag>"2"</d:getetag><c:calendar-data>two</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+</d:response>
+<d:response><d:href>/</d:href>
+<d:propstat><d:prop><d:getetag>"3"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+</d:response>
+</d:multistatus>`
+	got, err := extractEvents([]byte(data), "")
+	want := []EventResult{{Href: "/1.ics", ETag: `"1"`, ICSData: "one"}, {Href: "/2.ics", ETag: `"2"`, ICSData: "two"}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestSameResource(t *testing.T) {
+	for _, tc := range []struct {
+		requested, returned string
+		want                bool
+	}{
+		{"/me%40b/a%26b.ics", "/me@b/a&b.ics", true},
+		{"/work/1.ics", "https://A.example:443/work/1.ics", true},
+		{"/work/1.ics", "https://b.example/work/1.ics", false},
+		{"/work/1.ics", "http://a.example/work/1.ics", false},
+		{"/work/1.ics", "https://a.example:8443/work/1.ics", false},
+		{"/work/1.ics", "/work/1.ics?file=2.ics", false},
+		{"/work/1.ics", "/personal/1.ics", false},
+		{"/dav/private%2F/1.ics", "/dav/private/1.ics", false},
+		{"/dav/private%2F/1.ics", "/dav/private//1.ics", false},
+	} {
+		requested, err := url.Parse("https://a.example" + tc.requested)
+		if err != nil {
+			t.Fatal(err)
+		}
+		returned, err := requested.Parse(tc.returned)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sameResource(returned, requested); got != tc.want {
+			t.Errorf("requested %q, returned %q: %v, want %v", tc.requested, tc.returned, got, tc.want)
 		}
 	}
 }

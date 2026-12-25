@@ -16,6 +16,11 @@ as its GitHub release notes.
 - `dankcalendar setup` adds the account to your config instead of replacing everything in it.
 - A failed save, for example on a full disk, no longer damages the config file.
 - The password is only sent over HTTPS to the server you entered. If that server refers to another HTTPS server, connecting stops and tells you which one, so you can enter it yourself. iCloud works as before.
+- Changing one occurrence of a repeating event, or deleting it, no longer changes or deletes the whole series. The widget now says that the event repeats and has to be changed in your calendar app.
+- Saving an event that lasts several days no longer shortens it, and moving it to another day or month keeps its length.
+- Editing an event no longer damages its time zone data or the text of its reminders.
+- Saving an event only changes what you edited in the form. Before, it wrote back every field, which turned formatted descriptions into plain text.
+- If another app has changed an event since the widget loaded it, saving or deleting it here now stops with a message instead of overwriting that change.
 - Adding, changing or deleting an event can no longer reach the wrong calendar after your list of calendars has changed. This needs the `dankcalendar` helper from this release, so update it together with the plugin.
 
 ## [0.7.1] - 2026-09-20

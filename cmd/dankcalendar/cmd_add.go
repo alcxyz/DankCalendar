@@ -85,7 +85,7 @@ func cmdAdd(args []string) {
 		exitError(err.Error())
 	}
 
-	status, err := client.Put(target, []byte(icsData))
+	status, err := client.Put(target, []byte(icsData), "")
 	if err != nil {
 		exitError("PUT: " + err.Error())
 	}

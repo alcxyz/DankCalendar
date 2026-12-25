@@ -28,7 +28,7 @@ and CalDAV handled by its own backend.
 
 ## Requirements
 
-Go 1.22+ to build. At runtime: `secret-tool` (libsecret) and `notify-send`
+Go 1.26.1 or newer to build. At runtime: `secret-tool` (libsecret) and `notify-send`
 (libnotify).
 
 ## Install

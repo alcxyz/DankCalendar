@@ -58,6 +58,7 @@ func cmdList(args []string) {
 				}
 			}
 			ev.CalendarID = calendarID(cal)
+			ev.ETag = r.ETag
 			allEvents = append(allEvents, *ev)
 		}
 	}

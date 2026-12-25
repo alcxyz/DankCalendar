@@ -56,6 +56,7 @@ PluginComponent {
     property var editStartDate: new Date()
     property var editEndDate: new Date()
     property bool editAllDay: false
+    property string editOriginalDates: ""
     property string editError: ""
     property string editLocation: ""
     property string editDescription: ""
@@ -316,44 +317,59 @@ PluginComponent {
             editEndDate = new Date(ev.end);
         }
 
+        editOriginalDates = editDateArgs().join(" ");
         showEditForm = true;
         showAddForm = false;
     }
 
+    // Moves the edited event to another day and keeps its length. A day is not
+    // always 24 hours, so an all-day event is moved by whole days.
+    function moveEditStart(year, month, day) {
+        var start = new Date(year, month, day, editStartDate.getHours(), editStartDate.getMinutes());
+        if (editAllDay) {
+            var days = Math.round((Date.UTC(editEndDate.getFullYear(), editEndDate.getMonth(), editEndDate.getDate())
+                - Date.UTC(editStartDate.getFullYear(), editStartDate.getMonth(), editStartDate.getDate())) / 86400000);
+            editEndDate = new Date(year, month, day + days, editEndDate.getHours(), editEndDate.getMinutes());
+        } else {
+            editEndDate = new Date(start.getTime() + (editEndDate - editStartDate));
+        }
+        editStartDate = start;
+    }
+
+    function editDateArgs() {
+        if (!editAllDay) {
+            return ["--start-date", formatQcalDate(editStartDate), "--start-time", formatQcalTime(editStartDate),
+                "--end-date", formatQcalDate(editEndDate), "--end-time", formatQcalTime(editEndDate)];
+        }
+        // The end day of an all-day event is not part of the event. Midnight
+        // belongs to the day before, for events with times as well.
+        var last = new Date(Math.max(editEndDate - 1, editStartDate));
+        var end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+        return ["--all-day", "--start-date", formatQcalDate(editStartDate), "--end-date", formatQcalDate(end)];
+    }
+
+    // Sends only what was changed in the form, because the event may contain more
+    // than the form shows. The ETag makes the server refuse a change to an event
+    // that is newer than the form.
     function saveEdit() {
         if (!editEvent || !editEvent.filename) return;
 
-        var cmdArgs = ["dankcalendar", "edit",
-            "--calendar-id", editEvent.calendarId,
-            "--filename", editEvent.filename,
-            "--title", editTitle];
-
-        if (editAllDay) {
-            cmdArgs.push("--all-day");
-            cmdArgs.push("--start-date");
-            cmdArgs.push(formatQcalDate(editStartDate));
-            cmdArgs.push("--end-date");
-            // All-day end in CalDAV is exclusive, so add 1 day
-            var endD = new Date(editStartDate.getTime() + 86400000);
-            cmdArgs.push(formatQcalDate(endD));
-        } else {
-            cmdArgs.push("--start-date");
-            cmdArgs.push(formatQcalDate(editStartDate));
-            cmdArgs.push("--start-time");
-            cmdArgs.push(formatQcalTime(editStartDate));
-            cmdArgs.push("--end-date");
-            cmdArgs.push(formatQcalDate(editEndDate));
-            cmdArgs.push("--end-time");
-            cmdArgs.push(formatQcalTime(editEndDate));
+        var changes = [];
+        if (editTitle !== editEvent.title) changes.push("--title", editTitle);
+        if (editLocation !== (editEvent.location || "")) changes.push("--location", editLocation);
+        if (editDescription !== (editEvent.description || "")) changes.push("--description", editDescription);
+        var dates = editDateArgs();
+        if (dates.join(" ") !== editOriginalDates) changes = changes.concat(dates);
+        if (changes.length === 0) {
+            showEditForm = false;
+            editEvent = null;
+            return;
         }
 
-        cmdArgs.push("--location");
-        cmdArgs.push(editLocation);
-        cmdArgs.push("--description");
-        cmdArgs.push(editDescription);
-
         _editOutput = "";
-        editProc.command = cmdArgs;
+        editProc.command = ["dankcalendar", "edit",
+            "--calendar-id", editEvent.calendarId,
+            "--filename", editEvent.filename, "--etag", editEvent.etag || ""].concat(changes);
         editProc.running = true;
     }
 
@@ -362,7 +378,7 @@ PluginComponent {
         _deleteOutput = "";
         deleteProc.command = ["dankcalendar", "delete",
             "--calendar-id", editEvent.calendarId,
-            "--filename", editEvent.filename];
+            "--filename", editEvent.filename, "--etag", editEvent.etag || ""];
         deleteProc.running = true;
     }
 
@@ -382,6 +398,7 @@ PluginComponent {
                     root.fetchEvents();
                 } else {
                     root.editError = json.error || "Failed to save changes";
+                    root.fetchEvents();
                 }
             } catch (e) {
                 root.editError = "Failed to save changes";
@@ -405,6 +422,7 @@ PluginComponent {
                     root.fetchEvents();
                 } else {
                     root.editError = json.error || "Failed to delete event";
+                    root.fetchEvents();
                 }
             } catch (e) {
                 root.editError = "Failed to delete event";
@@ -1507,7 +1525,7 @@ PluginComponent {
                             DankIcon { anchors.centerIn: parent; name: "chevron_left"; size: 14; color: Theme.primary }
                             MouseArea {
                                 id: editPrevMonth; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { var d = new Date(root.editStartDate); d.setMonth(d.getMonth() - 1); root.editStartDate = d; }
+                                onClicked: root.moveEditStart(root.editStartDate.getFullYear(), root.editStartDate.getMonth() - 1, root.editStartDate.getDate())
                             }
                         }
 
@@ -1526,7 +1544,7 @@ PluginComponent {
                             DankIcon { anchors.centerIn: parent; name: "chevron_right"; size: 14; color: Theme.primary }
                             MouseArea {
                                 id: editNextMonth; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { var d = new Date(root.editStartDate); d.setMonth(d.getMonth() + 1); root.editStartDate = d; }
+                                onClicked: root.moveEditStart(root.editStartDate.getFullYear(), root.editStartDate.getMonth() + 1, root.editStartDate.getDate())
                             }
                         }
                     }
@@ -1581,14 +1599,7 @@ PluginComponent {
                                 }
                                 MouseArea {
                                     id: editDayArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        var d = new Date(dayDate);
-                                        d.setHours(root.editStartDate.getHours()); d.setMinutes(root.editStartDate.getMinutes());
-                                        root.editStartDate = d;
-                                        var e = new Date(root.editEndDate);
-                                        e.setFullYear(d.getFullYear()); e.setMonth(d.getMonth()); e.setDate(d.getDate());
-                                        root.editEndDate = e;
-                                    }
+                                    onClicked: root.moveEditStart(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate())
                                 }
                             }
                         }

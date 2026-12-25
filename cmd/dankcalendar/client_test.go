@@ -36,7 +36,7 @@ func TestNewCalendarClientUsesBasicPasswordLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.SetHTTPClient(srv.Client())
-	if _, err := client.Get(srv.URL); err != nil {
+	if _, err := client.Delete(srv.URL, ""); err != nil {
 		t.Fatal(err)
 	}
 	if gotUsername != "user" {
@@ -78,7 +78,7 @@ func TestNewCalendarClientUsesGoogleBearerToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.SetHTTPClient(srv.Client())
-	if _, err := client.Get(srv.URL); err != nil {
+	if _, err := client.Delete(srv.URL, ""); err != nil {
 		t.Fatal(err)
 	}
 	if gotAccount != "user@example.com" || gotClientID != "client-id" {
@@ -203,6 +203,11 @@ func TestEventURL(t *testing.T) {
 		got, err := eventURL(config.Calendar{URL: calendar}, "1.ics")
 		if got != want || (err != nil) != (want == "") {
 			t.Errorf("eventURL(%q) = %q, %v, want %q", calendar, got, err, want)
+		}
+	}
+	for _, filename := range []string{"1.ics?file=2.ics", "1.ics#2.ics"} {
+		if got, err := eventURL(config.Calendar{URL: "https://a.example/"}, filename); err == nil {
+			t.Errorf("eventURL with filename %q = %q, want an error", filename, got)
 		}
 	}
 }

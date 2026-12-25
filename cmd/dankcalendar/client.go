@@ -80,8 +80,8 @@ func eventURL(cal config.Calendar, filename string) (string, error) {
 		return "", fmt.Errorf("invalid calendar URL: %w", err)
 	}
 	ref, err := url.Parse(filename)
-	if err != nil {
-		return "", fmt.Errorf("invalid event filename: %w", err)
+	if err != nil || strings.ContainsAny(filename, "?#") {
+		return "", fmt.Errorf("invalid event filename: %q", filename)
 	}
 	return base.ResolveReference(ref).String(), nil
 }

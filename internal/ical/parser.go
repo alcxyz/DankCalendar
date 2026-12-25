@@ -16,6 +16,7 @@ type Event struct {
 	Location     string `json:"location"`
 	Description  string `json:"description"`
 	Filename     string `json:"filename"`
+	ETag         string `json:"etag,omitempty"`
 	CalendarIdx  int    `json:"calendarIndex"`
 	CalendarID   string `json:"calendarId,omitempty"`
 	MeetLink     string `json:"meetLink,omitempty"`
@@ -136,7 +137,8 @@ func unfold(data string) []string {
 	return lines
 }
 
-// parseLine splits "NAME;PARAM=VAL:value" into name, params string, value.
+// parseLine splits "NAME;PARAM=VAL:value" into the upper-case name, params
+// string and value.
 func parseLine(line string) (name, params, value string) {
 	// Find the first unquoted colon
 	colonIdx := -1
@@ -157,9 +159,9 @@ func parseLine(line string) (name, params, value string) {
 	nameParams := line[:colonIdx]
 
 	if idx := strings.IndexByte(nameParams, ';'); idx >= 0 {
-		return nameParams[:idx], nameParams[idx+1:], value
+		return strings.ToUpper(nameParams[:idx]), nameParams[idx+1:], value
 	}
-	return nameParams, "", value
+	return strings.ToUpper(nameParams), "", value
 }
 
 // loadLocation returns a *time.Location for the given IANA name,

@@ -69,7 +69,7 @@ func TestApplyDiscoveryIgnoresDefaultPort(t *testing.T) {
 		applyDiscovery(cfg, "https://a.example", "me", []string{tc.found + "home/", tc.found + "work/"})
 
 		want := []config.Calendar{
-			{URL: tc.old + "work/", Username: "me", Name: "Work", Server: "https://a.example"},
+			{URL: tc.found + "work/", Username: "me", Name: "Work", Server: "https://a.example"},
 			{URL: tc.found + "home/", Username: "me", Server: "https://a.example"},
 		}
 		if !reflect.DeepEqual(cfg.Calendars, want) {
@@ -89,8 +89,8 @@ func TestApplyDiscoveryKeepsCalendarsThatDifferInQuery(t *testing.T) {
 	})
 
 	want := []config.Calendar{
-		{URL: "https://a.example:443/dav/cal/?id=work", Username: "me", Server: "https://a.example"},
-		{URL: "https://a.example:443/dav/cal/?id=home", Username: "me", Server: "https://a.example"},
+		{URL: "https://a.example/dav/cal/?id=work", Username: "me", Server: "https://a.example"},
+		{URL: "https://a.example/dav/cal/?id=home", Username: "me", Server: "https://a.example"},
 		{URL: "https://a.example/dav/cal/?id=new", Username: "me", Server: "https://a.example"},
 	}
 	if !reflect.DeepEqual(cfg.Calendars, want) {

@@ -119,11 +119,11 @@ func loadConfigOrNew() (*config.Config, error) {
 // Known calendars keep their place, because --calendar refers to them by index.
 func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
 	missing := make(map[string]bool)
-	found := make(map[string]bool)
+	found := make(map[string]string)
 	collections := make(map[string]bool)
 	for _, url := range urls {
 		missing[calendarKey(url)] = true
-		found[calendarKey(url)] = true
+		found[calendarKey(url)] = url
 		collections[collectionOf(url)] = true
 	}
 	var calendars []config.Calendar
@@ -135,6 +135,7 @@ func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
 		key := calendarKey(c.URL)
 		if missing[key] {
 			delete(missing, key)
+			c.URL = found[key]
 			c.Server = server
 			calendars = append(calendars, c)
 			continue
@@ -142,7 +143,7 @@ func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
 		// Calendars from before 0.7.2 have no server. They belong to this one if
 		// they are in the same collection as a discovered calendar.
 		sameServer := c.Server == server || c.Server == "" && collections[collectionOf(c.URL)]
-		if !sameServer && !found[key] {
+		if !sameServer && found[key] == "" {
 			calendars = append(calendars, c)
 		}
 	}

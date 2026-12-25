@@ -15,6 +15,7 @@ func cmdDelete(args []string) {
 	calIdx := fs.Int("calendar", 0, "calendar index")
 	calID := fs.String("calendar-id", "", "calendar ID from list or calendars, used instead of the index")
 	filename := fs.String("filename", "", "event ICS filename (e.g. uuid.ics)")
+	listed := fs.String("etag", "", "event version from list; the server refuses the change if the event is newer")
 	fs.Parse(args)
 
 	if *filename == "" {
@@ -47,7 +48,22 @@ func cmdDelete(args []string) {
 		exitError(err.Error())
 	}
 
-	status, err := client.Delete(target)
+	event, err := client.ReadEvent(cal.URL, target)
+	if err != nil {
+		exitError("fetch event: " + err.Error())
+	}
+	if isRepeating(event.ICSData) {
+		exitError(repeatingError)
+	}
+	etag := event.ETag
+	if flagProvided(fs, "etag") {
+		etag = *listed
+	}
+	if err := checkVersion(etag, event.ETag); err != nil {
+		exitError(err.Error())
+	}
+
+	status, err := client.Delete(target, etag)
 	if err != nil {
 		exitError("DELETE: " + err.Error())
 	}
@@ -61,6 +77,8 @@ func cmdDelete(args []string) {
 			msg = "this calendar is read-only"
 		case 404:
 			msg = "event not found"
+		case 412:
+			msg = changedError
 		case 401:
 			msg = "authentication failed"
 		}
