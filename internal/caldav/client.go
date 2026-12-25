@@ -55,6 +55,10 @@ func (c *Client) do(method, rawURL, body string, headers map[string]string) (*ht
 	if err != nil {
 		return nil, err
 	}
+	// Servers can answer with absolute URLs, so check every request.
+	if req.URL.Scheme != "https" {
+		return nil, fmt.Errorf("HTTPS required, got %q", rawURL)
+	}
 	if c.auth != nil {
 		if err := c.auth.Authorize(req); err != nil {
 			return nil, err
@@ -63,7 +67,15 @@ func (c *Client) do(method, rawURL, body string, headers map[string]string) (*ht
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	return c.http.Do(req)
+	client := *c.http
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("too many redirects from %s", rawURL)
+		}
+		_, err := safeRedirect(via[len(via)-1].URL.String(), req.URL.String())
+		return err
+	}
+	return client.Do(req)
 }
 
 func (c *Client) Propfind(rawURL, body, depth string) ([]byte, string, error) {
@@ -162,7 +174,7 @@ func (c *Client) Get(rawURL string) ([]byte, error) {
 }
 
 // safeRedirect resolves a redirect Location against the current URL and
-// rejects any redirect that would leave HTTPS or move to a different host.
+// rejects any redirect that would leave HTTPS or move to a different host or port.
 // This prevents the Authorization header from being forwarded to an
 // attacker-controlled or cleartext endpoint.
 func safeRedirect(current, location string) (string, error) {
@@ -178,10 +190,17 @@ func safeRedirect(current, location string) (string, error) {
 	if next.Scheme != "https" {
 		return "", fmt.Errorf("refusing redirect to non-HTTPS URL %q", next.String())
 	}
-	if !strings.EqualFold(next.Hostname(), base.Hostname()) {
-		return "", fmt.Errorf("refusing cross-host redirect from %q to %q", base.Hostname(), next.Hostname())
+	if !strings.EqualFold(next.Hostname(), base.Hostname()) || httpsPort(next) != httpsPort(base) {
+		return "", fmt.Errorf("refusing cross-host redirect from %q to %q", base.Host, next.Host)
 	}
 	return next.String(), nil
+}
+
+func httpsPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	return "443"
 }
 
 // ResolveURL safely resolves a relative path against the base URL.

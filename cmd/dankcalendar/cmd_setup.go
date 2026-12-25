@@ -44,9 +44,9 @@ func cmdSetup(args []string) {
 		exitError("URL, username, and password are all required")
 	}
 
-	// Store password in keyring
-	if err := keyring.Store(*user, pw); err != nil {
-		exitError("keyring: " + err.Error())
+	server, err := serverOf(*url)
+	if err != nil {
+		exitError(err.Error())
 	}
 
 	// Discover calendars
@@ -73,6 +73,7 @@ func cmdSetup(args []string) {
 		cals = append(cals, config.Calendar{
 			URL:      d.URL,
 			Username: *user,
+			Server:   server,
 		})
 	}
 
@@ -81,6 +82,10 @@ func cmdSetup(args []string) {
 		Calendars: cals,
 	}
 
+	// Only now is the password known to work.
+	if err := keyring.Store(passwordAccount(server, *user), pw); err != nil {
+		exitError("keyring: " + err.Error())
+	}
 	if err := config.Save(cfg); err != nil {
 		exitError("save config: " + err.Error())
 	}

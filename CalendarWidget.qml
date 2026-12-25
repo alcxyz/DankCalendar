@@ -20,10 +20,7 @@ PluginComponent {
     property bool showRsvp: true
     property bool notificationsEnabled: true
     property int notifyMinutes: 15        // notify N minutes before event
-    property string caldavUrl: ""
-    property string caldavUsername: ""
-    property string caldavPassword: ""
-    property string _lastSyncedCreds: ""
+    property real _accountConnectedAt: -1
 
     // ── Runtime state ───────────────────────────────────────────────
     property var events: []
@@ -38,7 +35,9 @@ PluginComponent {
     property string addError: ""
 
     // New event form state
-    property int addCalendarIdx: 0
+    // Chosen calendar in the add form. It stays when the calendar is removed, so
+    // that the event does not go to another one unnoticed.
+    property string addCalendarId: ""
     property string addTitle: ""
     property var addStartDate: new Date()
     property var addEndDate: {
@@ -68,7 +67,6 @@ PluginComponent {
     property string _calOutput: ""
     property string _editOutput: ""
     property string _deleteOutput: ""
-    property string _syncOutput: ""
 
     // ── Load settings ───────────────────────────────────────────────
     function loadSettings() {
@@ -83,63 +81,17 @@ PluginComponent {
         showRsvp = pluginService.loadPluginData(pluginId, "showRsvp", true) !== false;
         notificationsEnabled = pluginService.loadPluginData(pluginId, "notificationsEnabled", true) !== false;
         notifyMinutes = pluginService.loadPluginData(pluginId, "notifyMinutes", 15) || 15;
-        caldavUrl = pluginService.loadPluginData(pluginId, "caldavUrl", "") || "";
-        caldavUsername = pluginService.loadPluginData(pluginId, "caldavUsername", "") || "";
-        caldavPassword = pluginService.loadPluginData(pluginId, "caldavPassword", "") || "";
-        syncCredentials();
-    }
+        // Versions before 0.7.0 could leave the password here. Accounts are now
+        // connected on the settings page, which never saves it.
+        if (pluginService.loadPluginData(pluginId, "caldavPassword", ""))
+            pluginService.savePluginData(pluginId, "caldavPassword", "");
 
-    // ── Sync credentials via dankcalendar discover ──────────────────
-    // The password is handed to the CLI over stdin (never argv, which is
-    // visible in /proc and ps) and is cleared from plugin settings once the
-    // keyring store succeeds, so it does not linger in DMS's plugin data.
-    function syncCredentials() {
-        if (!caldavUrl || !caldavUsername || !caldavPassword) return;
-        var credsKey = caldavUrl + "|" + caldavUsername + "|" + caldavPassword;
-        if (credsKey === _lastSyncedCreds) return;
-        _lastSyncedCreds = credsKey;
-        _syncOutput = "";
-        syncProc.command = ["dankcalendar", "discover",
-            "--url", caldavUrl,
-            "--username", caldavUsername,
-            "--password-stdin",
-            "--append"];
-        syncProc.stdinEnabled = true;
-        syncProc.running = true;
-    }
-
-    Process {
-        id: syncProc
-        running: false
-        onStarted: {
-            write(root.caldavPassword + "\n");
-            // Closing stdin sends EOF so the CLI's stdin read completes.
-            stdinEnabled = false;
+        var connectedAt = pluginService.loadPluginData(pluginId, "accountConnectedAt", 0) || 0;
+        if (_accountConnectedAt >= 0 && connectedAt !== _accountConnectedAt) {
+            fetchEvents();
+            fetchCalendars();
         }
-        stdout: SplitParser {
-            onRead: data => { root._syncOutput += data; }
-        }
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode === 0) {
-                // Credentials are now in the keyring; drop the plaintext copy
-                // that DMS persisted in plugin data.
-                if (root.pluginService && root.pluginService.savePluginData) {
-                    root.pluginService.savePluginData(root.pluginId, "caldavPassword", "");
-                }
-                root.caldavPassword = "";
-                root.fetchEvents();
-                root.fetchCalendars();
-            } else {
-                try {
-                    var json = JSON.parse(root._syncOutput.trim());
-                    root.hasError = true;
-                    root.errorText = json.error || "Credential sync failed";
-                } catch (e) {
-                    root.hasError = true;
-                    root.errorText = "Credential sync failed";
-                }
-            }
-        }
+        _accountConnectedAt = connectedAt;
     }
 
     Component.onCompleted: {
@@ -238,6 +190,11 @@ PluginComponent {
             try {
                 var json = JSON.parse(root._calOutput.trim());
                 root.calendars = json.calendars || [];
+                if (root.addCalendarId === "") {
+                    var writable = root.calendars.filter(c => c.readOnly !== true);
+                    var first = writable.length > 0 ? writable[0] : root.calendars[0];
+                    root.addCalendarId = first ? first.id : "";
+                }
             } catch (e) {
                 root.calendars = [];
             }
@@ -287,10 +244,16 @@ PluginComponent {
     // ── Add event ───────────────────────────────────────────────────
     function addEvent() {
         if (!addTitle) return;
+        // Only add to a calendar that the form shows as selected.
+        if (!calendars.some(c => c.id === addCalendarId)) {
+            addError = "Your calendars are being loaded again. Check the selected calendar, then add the event.";
+            fetchCalendars();
+            return;
+        }
 
         _addOutput = "";
         var cmd = ["dankcalendar", "add",
-            "--calendar", "" + addCalendarIdx,
+            "--calendar-id", addCalendarId,
             "--summary", addTitle];
 
         if (addAllDay) {
@@ -361,7 +324,7 @@ PluginComponent {
         if (!editEvent || !editEvent.filename) return;
 
         var cmdArgs = ["dankcalendar", "edit",
-            "--calendar", "" + editEvent.calendarIndex,
+            "--calendar-id", editEvent.calendarId,
             "--filename", editEvent.filename,
             "--title", editTitle];
 
@@ -398,7 +361,7 @@ PluginComponent {
         if (!editEvent || !editEvent.filename) return;
         _deleteOutput = "";
         deleteProc.command = ["dankcalendar", "delete",
-            "--calendar", "" + editEvent.calendarIndex,
+            "--calendar-id", editEvent.calendarId,
             "--filename", editEvent.filename];
         deleteProc.running = true;
     }
@@ -458,7 +421,7 @@ PluginComponent {
         var ev = visible[0];
         var timeStr = formatEventTime(ev);
         var dayPrefix = eventDayPrefix(ev);
-        var calName = calendarNameForIndex(ev.calendarIndex);
+        var calName = calendarName(ev);
         var maxTitle = 20;
         var title = ev.title.length > maxTitle ? ev.title.substring(0, maxTitle - 2) + "\u2026" : ev.title;
         var summary = dayPrefix + timeStr + " " + title;
@@ -574,11 +537,11 @@ PluginComponent {
         return "" + visibleEvents().length;
     }
 
-    function calendarNameForIndex(idx) {
+    function calendarName(ev) {
         for (var i = 0; i < calendars.length; i++) {
-            if (calendars[i].index === idx) return calendars[i].name;
+            if (calendars[i].id === ev.calendarId) return calendars[i].name;
         }
-        return "Calendar " + idx;
+        return "Calendar " + ev.calendarIndex;
     }
 
     // ── Horizontal bar pill ─────────────────────────────────────────
@@ -773,7 +736,8 @@ PluginComponent {
 
                             Rectangle {
                                 property bool isReadOnly: modelData.readOnly === true
-                                property bool isSelected: root.addCalendarIdx === modelData.index && !isReadOnly
+                                // Also for a read-only one, so the form always shows where the event goes.
+                                property bool isSelected: root.addCalendarId === modelData.id
 
                                 width: calBtnRow.width + Theme.spacingM * 2
                                 height: 30
@@ -812,7 +776,7 @@ PluginComponent {
                                     cursorShape: isReadOnly ? Qt.ArrowCursor : Qt.PointingHandCursor
                                     onClicked: {
                                         if (!isReadOnly) {
-                                            root.addCalendarIdx = modelData.index;
+                                            root.addCalendarId = modelData.id;
                                             root.addError = "";
                                         }
                                     }
@@ -1419,7 +1383,7 @@ PluginComponent {
 
                 // Calendar name (read-only display)
                 StyledText {
-                    text: root.editEvent ? root.calendarNameForIndex(root.editEvent.calendarIndex) : ""
+                    text: root.editEvent ? root.calendarName(root.editEvent) : ""
                     font.pixelSize: Theme.fontSizeSmall
                     color: Theme.surfaceVariantText
                 }
@@ -1879,10 +1843,10 @@ PluginComponent {
                                     }
 
                                     StyledText {
-                                        text: root.calendarNameForIndex(modelData.calendarIndex)
+                                        text: root.calendarName(modelData)
                                         color: Theme.surfaceVariantText
                                         font.pixelSize: Theme.fontSizeSmall
-                                        visible: root.showCalendarName && root.calendarNameForIndex(modelData.calendarIndex) !== ""
+                                        visible: root.showCalendarName && root.calendarName(modelData) !== ""
                                         width: parent.width
                                         elide: Text.ElideRight
                                     }

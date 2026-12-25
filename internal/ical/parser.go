@@ -17,6 +17,7 @@ type Event struct {
 	Description  string `json:"description"`
 	Filename     string `json:"filename"`
 	CalendarIdx  int    `json:"calendarIndex"`
+	CalendarID   string `json:"calendarId,omitempty"`
 	MeetLink     string `json:"meetLink,omitempty"`
 	RsvpAccepted int    `json:"rsvpAccepted"`
 	RsvpTotal    int    `json:"rsvpTotal"`

@@ -71,12 +71,14 @@ func hasWritePrivilege(data []byte) bool {
 }
 
 func containsElement(xml, localName string) bool {
-	// Check for <d:write/>, <write/>, <D:write/>, etc.
+	// Check for <d:write/>, <write/>, <D:write />, etc.
 	patterns := []string{
 		"<" + localName + "/>",
 		"<" + localName + ">",
 		":" + localName + "/>",
 		":" + localName + ">",
+		"<" + localName + " ",
+		":" + localName + " ",
 	}
 	for _, p := range patterns {
 		if len(xml) > 0 {

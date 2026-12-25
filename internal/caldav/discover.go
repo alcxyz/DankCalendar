@@ -13,22 +13,14 @@ type DiscoveredCalendar struct {
 }
 
 // Discover finds all calendars on a CalDAV server by following the
-// well-known -> principal -> calendar-home-set -> calendar listing chain.
+// principal -> calendar-home-set -> calendar listing chain.
 func (c *Client) Discover() ([]DiscoveredCalendar, error) {
 	base := strings.TrimRight(c.BaseURL.String(), "/")
 
-	// Step 1: Try .well-known/caldav at the host root (RFC 5785/6764).
-	// .well-known URIs must be at the server root, not appended to the path.
-	effectiveBase := c.BaseURL.Scheme + "://" + c.BaseURL.Host
-	wellKnown := effectiveBase + "/.well-known/caldav"
-	_, redirected, err := c.Propfind(wellKnown, propfindPrincipal, "0")
-	if err == nil {
-		if u, err := url.Parse(redirected); err == nil {
-			effectiveBase = u.Scheme + "://" + u.Host
-		}
-	}
+	// The host's /.well-known/caldav is not asked, because it may belong to
+	// another server than the given URL.
 
-	// Step 2: Find current-user-principal at the provided URL.
+	// Step 1: Find current-user-principal at the provided URL.
 	data, _, err := c.Propfind(base+"/", propfindPrincipal, "0")
 	if err != nil {
 		return nil, fmt.Errorf("principal lookup: %w", err)
@@ -38,10 +30,12 @@ func (c *Client) Discover() ([]DiscoveredCalendar, error) {
 	// <unauthenticated/> or omits it), treat the provided URL as the principal.
 	principalURL := base + "/"
 	if principalHref, err := extractPrincipalHref(data); err == nil {
-		principalURL = resolveHref(effectiveBase, principalHref)
+		if principalURL, err = c.discoveredURL(principalHref); err != nil {
+			return nil, err
+		}
 	}
 
-	// Step 3: Find calendar-home-set
+	// Step 2: Find calendar-home-set
 	data, _, err = c.Propfind(principalURL, propfindHomeSet, "0")
 	if err != nil {
 		return nil, fmt.Errorf("home-set lookup: %w", err)
@@ -52,15 +46,50 @@ func (c *Client) Discover() ([]DiscoveredCalendar, error) {
 		return nil, err
 	}
 
-	homeSetURL := resolveHref(effectiveBase, homeSetHref)
+	homeSetURL, err := c.discoveredURL(homeSetHref)
+	if err != nil {
+		return nil, err
+	}
 
-	// Step 4: List calendars in home-set
+	// Step 3: List calendars in home-set
 	data, _, err = c.Propfind(homeSetURL, propfindCalendars, "1")
 	if err != nil {
 		return nil, fmt.Errorf("calendar listing: %w", err)
 	}
 
-	return extractCalendars(data, effectiveBase)
+	calendars, err := extractCalendars(data, c.BaseURL.String())
+	if err != nil {
+		return nil, err
+	}
+	for _, cal := range calendars {
+		if _, err := c.discoveredURL(cal.URL); err != nil {
+			return nil, err
+		}
+	}
+	return calendars, nil
+}
+
+// discoveredURL resolves an address that the server returned. It accepts only
+// the server the user entered, because the password is sent there next.
+func (c *Client) discoveredURL(href string) (string, error) {
+	target, err := c.BaseURL.Parse(href)
+	if err != nil {
+		return "", fmt.Errorf("server returned an invalid address %q: %w", href, err)
+	}
+	sameServer := strings.EqualFold(target.Hostname(), c.BaseURL.Hostname()) && httpsPort(target) == httpsPort(c.BaseURL)
+	if target.Scheme != "https" {
+		return "", fmt.Errorf("the server refers to %s://%s, but HTTPS is required", target.Scheme, target.Host)
+	}
+	if !sameServer && !(isICloud(c.BaseURL) && isICloud(target)) {
+		return "", fmt.Errorf("the server refers to %s://%s, which does not get the password. If that is your calendar server, enter its address", target.Scheme, target.Host)
+	}
+	return target.String(), nil
+}
+
+// isICloud reports whether u is one of the hosts that iCloud spreads accounts
+// over. caldav.icloud.com answers with one of the others.
+func isICloud(u *url.URL) bool {
+	return strings.HasSuffix(strings.ToLower(u.Hostname()), ".icloud.com") && httpsPort(u) == "443"
 }
 
 func resolveHref(base, href string) string {

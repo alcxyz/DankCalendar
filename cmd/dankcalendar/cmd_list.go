@@ -57,6 +57,7 @@ func cmdList(args []string) {
 					continue // no RRULE or no occurrence in range
 				}
 			}
+			ev.CalendarID = calendarID(cal)
 			allEvents = append(allEvents, *ev)
 		}
 	}

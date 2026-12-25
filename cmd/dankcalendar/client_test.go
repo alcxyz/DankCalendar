@@ -119,3 +119,72 @@ func TestNewCalendarClientPropagatesTokenError(t *testing.T) {
 		t.Fatalf("error = %v, want token failed", err)
 	}
 }
+
+// Connecting to another server with the same username must not change the
+// password that is sent to the first one, whether or not saving the config
+// works and whether or not a refresh is running.
+func TestPasswordsAreKeptPerServer(t *testing.T) {
+	entries := map[string]string{"me": "before-0.7.2"}
+	for rawURL, password := range map[string]string{
+		"https://A.example/work/":    "for-work",
+		"https://a.example/personal": "for-personal",
+		"https://b.example:8443":     "for-b",
+	} {
+		server, err := serverOf(rawURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries[passwordAccount(server, "me")] = password
+	}
+	oldLookup := lookupBasicPassword
+	t.Cleanup(func() { lookupBasicPassword = oldLookup })
+	var got string
+	lookupBasicPassword = func(account string) (string, error) {
+		got = entries[account]
+		return got, nil
+	}
+
+	for _, tc := range []struct{ server, want string }{
+		{"", "before-0.7.2"},
+		{"https://a.example/work", "for-work"},
+		{"https://a.example/personal", "for-personal"},
+		{"https://b.example:8443", "for-b"},
+		{"https://c.example", ""},
+	} {
+		cal := config.Calendar{URL: "https://cal.example/1", Username: "me", Server: tc.server}
+		if _, err := newCalendarClient(context.Background(), &config.Config{}, cal); err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("server %q: password %q, want %q", tc.server, got, tc.want)
+		}
+	}
+}
+
+func TestSelectCalendar(t *testing.T) {
+	const shared = "https://a.example/shared/"
+	reader := config.Calendar{URL: shared, Username: "reader", Auth: "google-oauth", Account: "reader", ReadOnly: true}
+	writer := config.Calendar{URL: shared, Username: "writer", Auth: "google-oauth", Account: "writer"}
+	private := config.Calendar{URL: "https://a.example/private/", Username: "me"}
+	cfg := &config.Config{Calendars: []config.Calendar{reader, writer, private}}
+
+	for _, tc := range []struct {
+		name  string
+		index int
+		id    string
+		want  config.Calendar
+		fails bool
+	}{
+		{name: "index", index: 1, want: writer},
+		{name: "ID wins over a stale index", index: 1, id: calendarID(private), want: private},
+		{name: "same calendar in two accounts", id: calendarID(writer), want: writer},
+		{name: "removed calendar", id: calendarID(config.Calendar{URL: "https://a.example/removed/", Username: "me"}), fails: true},
+		{name: "index too high", index: 3, fails: true},
+		{name: "negative index", index: -1, fails: true},
+	} {
+		got, err := selectCalendar(cfg, tc.index, tc.id)
+		if (err != nil) != tc.fails || got != tc.want {
+			t.Errorf("%s: %+v, %v", tc.name, got, err)
+		}
+	}
+}

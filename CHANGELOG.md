@@ -6,6 +6,15 @@ as its GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- The settings page opens again. Since 0.7.0 it stayed empty in the DMS settings, because the password field used an option DMS does not have.
+- The password field hides what you type and has a **Connect** button that says whether the account works. The password goes straight to the system keyring and is no longer written to the DMS settings file on the way. A password that an older version left in that file is deleted. If your account does not work after this update, connect it again on the settings page.
+- Connecting an account no longer replaces a working password when the login fails, no longer breaks Google accounts that are already set up, and no longer replaces a config file it cannot read. Each server now has its own stored password, even if you use the same username on several, and connecting to one server keeps your calendars on the others. To stop using a server, remove its calendars from `~/.config/dankcalendar/config.json`.
+- A failed save, for example on a full disk, no longer damages the config file.
+- The password is only sent over HTTPS to the server you entered. If that server refers to another HTTPS server, connecting stops and tells you which one, so you can enter it yourself. iCloud works as before.
+- Adding, changing or deleting an event can no longer reach the wrong calendar after your list of calendars has changed. This needs the `dankcalendar` helper from this release, so update it together with the plugin.
+
 ## [0.7.1] - 2026-09-20
 
 - Reorganized the README to focus on what the plugin is, requirements, install, and account setup; detailed Google OAuth setup and the full CLI command table moved into dedicated `docs/google-oauth.md` and `docs/cli.md` guides, with the design rationale folded into `CONTRIBUTING.md`, so the top-level docs are easier to scan.

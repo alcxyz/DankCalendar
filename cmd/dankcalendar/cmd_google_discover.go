@@ -26,9 +26,9 @@ func cmdGoogleDiscover(args []string) {
 		exitError("secret-tool is not installed — install libsecret-tools")
 	}
 
-	cfg, err := config.Load()
+	cfg, err := loadConfigOrNew()
 	if err != nil {
-		cfg = &config.Config{Timezone: detectTimezone()}
+		exitError("config: " + err.Error())
 	}
 	if cfg.GoogleAccounts == nil {
 		cfg.GoogleAccounts = make(map[string]config.GoogleAccount)

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"io"
+	"net/url"
 	"os"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/alcxyz/DankCalendar/internal/caldav"
@@ -14,7 +18,7 @@ import (
 
 func cmdDiscover(args []string) {
 	fs := flag.NewFlagSet("discover", flag.ExitOnError)
-	url := fs.String("url", "", "CalDAV server URL")
+	serverURL := fs.String("url", "", "CalDAV server URL")
 	user := fs.String("username", "", "CalDAV username")
 	pw := fs.String("password", "", "CalDAV password (avoid; visible in process list)")
 	pwStdin := fs.Bool("password-stdin", false, "read CalDAV password from stdin instead of --password")
@@ -30,20 +34,21 @@ func cmdDiscover(args []string) {
 		password = strings.TrimRight(string(data), "\r\n")
 	}
 
-	if *url == "" || *user == "" || password == "" {
+	if *serverURL == "" || *user == "" || password == "" {
 		exitError("--url, --username, and a password (--password or --password-stdin) are all required")
 	}
 
-	// Store password in keyring
 	if !keyring.Available() {
 		exitError("secret-tool is not installed — install libsecret-tools")
 	}
-	if err := keyring.Store(*user, password); err != nil {
-		exitError("keyring: " + err.Error())
-	}
 
 	// Discover calendars
-	client, err := caldav.NewClient(*url, *user, password)
+	client, err := caldav.NewClient(*serverURL, *user, password)
+	if err != nil {
+		exitError(err.Error())
+	}
+
+	server, err := serverOf(*serverURL)
 	if err != nil {
 		exitError(err.Error())
 	}
@@ -67,41 +72,23 @@ func cmdDiscover(args []string) {
 		return
 	}
 
-	// Detect timezone
-	tz := detectTimezone()
-
-	// Build new calendar entries
-	var newCals []config.Calendar
-	for _, d := range discovered {
-		newCals = append(newCals, config.Calendar{
-			URL:      d.URL,
-			Username: *user,
-		})
-	}
-
-	// In append mode, merge with existing config (preserving other accounts)
-	var cfg *config.Config
+	cfg := &config.Config{Timezone: detectTimezone()}
 	if *appendMode {
-		existing, err := config.Load()
-		if err == nil {
-			// Remove any existing entries for this username, then append fresh ones
-			var kept []config.Calendar
-			for _, c := range existing.Calendars {
-				if c.Username != *user {
-					kept = append(kept, c)
-				}
-			}
-			cfg = &config.Config{
-				Timezone:  existing.Timezone,
-				Calendars: append(kept, newCals...),
-			}
-		} else {
-			cfg = &config.Config{Timezone: tz, Calendars: newCals}
+		if cfg, err = loadConfigOrNew(); err != nil {
+			exitError("config: " + err.Error())
 		}
-	} else {
-		cfg = &config.Config{Timezone: tz, Calendars: newCals}
 	}
+	urls := make([]string, len(discovered))
+	for i, d := range discovered {
+		urls[i] = d.URL
+	}
+	applyDiscovery(cfg, server, *user, urls)
 
+	// Only now is the password known to work. Storing it earlier would replace
+	// a working one after a typing mistake.
+	if err := keyring.Store(passwordAccount(server, *user), password); err != nil {
+		exitError("keyring: " + err.Error())
+	}
 	if err := config.Save(cfg); err != nil {
 		exitError("save config: " + err.Error())
 	}
@@ -115,4 +102,61 @@ func cmdDiscover(args []string) {
 		"success":   true,
 		"calendars": names,
 	})
+}
+
+// loadConfigOrNew returns the existing config, or a new one if there is none.
+// A config that cannot be read is an error, so that saving does not replace it.
+func loadConfigOrNew() (*config.Config, error) {
+	cfg, err := config.Load()
+	if errors.Is(err, os.ErrNotExist) {
+		return &config.Config{Timezone: detectTimezone()}, nil
+	}
+	return cfg, err
+}
+
+// applyDiscovery makes urls the user's calendars on one server and keeps
+// everything else in cfg, including Google accounts with the same address.
+// Known calendars keep their place, because the widget refers to calendars by
+// their index.
+func applyDiscovery(cfg *config.Config, server, user string, urls []string) {
+	missing := make(map[string]bool)
+	collections := make(map[string]bool)
+	for _, url := range urls {
+		missing[url] = true
+		collections[collectionOf(url)] = true
+	}
+	var calendars []config.Calendar
+	for _, c := range cfg.Calendars {
+		if c.Username != user || c.Auth == "google-oauth" {
+			calendars = append(calendars, c)
+			continue
+		}
+		if missing[c.URL] {
+			delete(missing, c.URL)
+			c.Server = server
+			calendars = append(calendars, c)
+			continue
+		}
+		// Calendars from before 0.7.2 have no server. They belong to this one if
+		// they are in the same collection as a discovered calendar.
+		sameServer := c.Server == server || c.Server == "" && collections[collectionOf(c.URL)]
+		if !sameServer && !slices.Contains(urls, c.URL) {
+			calendars = append(calendars, c)
+		}
+	}
+	for _, url := range urls {
+		if missing[url] {
+			calendars = append(calendars, config.Calendar{URL: url, Username: user, Server: server})
+		}
+	}
+	cfg.Calendars = calendars
+}
+
+// collectionOf returns the URL of the collection that contains a calendar.
+func collectionOf(calendarURL string) string {
+	u, err := url.Parse(calendarURL)
+	if err != nil {
+		return calendarURL
+	}
+	return u.Scheme + "://" + u.Host + path.Dir(strings.TrimRight(u.EscapedPath(), "/"))
 }

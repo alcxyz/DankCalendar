@@ -2,14 +2,18 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
 
 type Calendar struct {
-	URL        string `json:"url"`
-	Username   string `json:"username"`
+	URL      string `json:"url"`
+	Username string `json:"username"`
+	// Server is the server the user signed in to, which the stored password
+	// belongs to. Calendars connected before 0.7.2 do not have it.
+	Server     string `json:"server,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Auth       string `json:"auth,omitempty"`
 	Provider   string `json:"provider,omitempty"`
@@ -52,6 +56,7 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
+// Save replaces the config file. If it fails, the old file is still intact.
 func Save(cfg *Config) error {
 	dir := Dir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -61,5 +66,36 @@ func Save(cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(Path(), data, 0600)
+
+	// A config that is a link stays one: write the file it points to.
+	target := Path()
+	if _, err := os.Lstat(target); err == nil {
+		if target, err = filepath.EvalSymlinks(target); err != nil {
+			return err
+		}
+	}
+	// Renaming would replace a write-protected file.
+	current, err := os.OpenFile(target, os.O_WRONLY, 0)
+	if err == nil {
+		current.Close()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	temp, err := os.CreateTemp(filepath.Dir(target), ".config-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	_, err = temp.Write(data)
+	if err == nil {
+		err = temp.Sync()
+	}
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), target)
 }

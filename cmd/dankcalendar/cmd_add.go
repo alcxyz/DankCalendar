@@ -16,6 +16,7 @@ import (
 func cmdAdd(args []string) {
 	fs := flag.NewFlagSet("add", flag.ExitOnError)
 	calIdx := fs.Int("calendar", 0, "calendar index")
+	calID := fs.String("calendar-id", "", "calendar ID from list or calendars, used instead of the index")
 	summary := fs.String("summary", "", "event title")
 	location := fs.String("location", "", "event location")
 	description := fs.String("description", "", "event description")
@@ -32,11 +33,10 @@ func cmdAdd(args []string) {
 	if err != nil {
 		exitError("config: " + err.Error())
 	}
-	if *calIdx >= len(cfg.Calendars) {
-		exitError(fmt.Sprintf("invalid calendar index %d (have %d)", *calIdx, len(cfg.Calendars)))
+	cal, err := selectCalendar(cfg, *calIdx, *calID)
+	if err != nil {
+		exitError(err.Error())
 	}
-
-	cal := cfg.Calendars[*calIdx]
 	if cal.ReadOnly {
 		output.JSON(map[string]any{"success": false, "error": "this calendar is read-only"})
 		return

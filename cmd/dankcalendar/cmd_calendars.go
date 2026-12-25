@@ -9,6 +9,7 @@ import (
 
 type calendarInfo struct {
 	Index    int    `json:"index"`
+	ID       string `json:"id"`
 	Name     string `json:"name"`
 	URL      string `json:"url"`
 	ReadOnly bool   `json:"readOnly"`
@@ -26,6 +27,7 @@ func cmdCalendars(args []string) {
 		if cal.Auth == "google-oauth" && cal.Name != "" {
 			cals = append(cals, calendarInfo{
 				Index:    i,
+				ID:       calendarID(cal),
 				Name:     cal.Name,
 				URL:      cal.URL,
 				ReadOnly: cal.ReadOnly,
@@ -41,6 +43,7 @@ func cmdCalendars(args []string) {
 		name, readOnly := client.CalendarInfo(cal.URL)
 		cals = append(cals, calendarInfo{
 			Index:    i,
+			ID:       calendarID(cal),
 			Name:     name,
 			URL:      cal.URL,
 			ReadOnly: readOnly,

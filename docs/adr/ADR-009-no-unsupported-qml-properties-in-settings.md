@@ -1,7 +1,8 @@
 # ADR-009: No unsupported QML properties in settings components
 
 **Status:** Accepted
-**Date:** 2026-04-28
+**Date:** 2026-04-28, updated 2026-12-25
+**History:** [replaced text](archive/ADR-009-no-unsupported-qml-properties-in-settings-history.md)
 **Applies to:** `CalendarSettings.qml`
 
 ## Context
@@ -14,7 +15,9 @@ This was discovered by comparing DankCalculator (which has working settings) wit
 
 ## Decision
 
-Never use properties on DMS-provided setting components (`StringSetting`, `SliderSetting`, `ToggleSetting`, `SelectionSetting`) that are not declared in the upstream component definitions. If a feature is needed (e.g., password masking), request it upstream rather than assuming the property exists.
+Never use properties on DMS-provided setting components (`StringSetting`, `SliderSetting`, `ToggleSetting`, `SelectionSetting`) that are not declared in the upstream component definitions. If a feature is needed, request it upstream rather than assuming the property exists.
+
+A value that must not be saved as a setting, such as the CalDAV password, does not use a setting component. The settings page builds its own field for it from the DMS text field, which can mask its input.
 
 ## Alternatives Considered
 
@@ -23,6 +26,6 @@ Never use properties on DMS-provided setting components (`StringSetting`, `Slide
 
 ## Consequences
 
-- The `caldavPassword` field currently renders as plaintext in the settings panel. This is acceptable because the settings UI is only visible to the local user, and the actual credential is stored in the system keyring.
-- A feature request should be filed upstream on DMS to add `echoMode`/`password` support to `StringSetting`.
+- The password field is masked and needs nothing from `StringSetting`. Its **Connect** button stores the password in the system keyring.
+- `test.sh` rejects a `password` property and a `caldavPassword` setting in `CalendarSettings.qml`.
 - Any future settings additions must be tested against the actual DMS component API before release.

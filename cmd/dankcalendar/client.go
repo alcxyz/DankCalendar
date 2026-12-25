@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/alcxyz/DankCalendar/internal/auth"
 	"github.com/alcxyz/DankCalendar/internal/caldav"
@@ -17,10 +20,57 @@ var lookupGoogleAccessToken = func(ctx context.Context, account, clientID string
 	return google.NewClient(account, clientID).AccessToken(ctx)
 }
 
+// calendarID identifies a calendar for the widget. The URL is not enough,
+// because two accounts can have the same shared calendar with different rights.
+func calendarID(cal config.Calendar) string {
+	account := cal.Account
+	if account == "" {
+		account = cal.Username
+	}
+	return cal.Auth + " " + account + " " + cal.URL
+}
+
+// selectCalendar finds the calendar to change. The widget passes the ID, because
+// an index can mean another calendar after the config has changed.
+func selectCalendar(cfg *config.Config, index int, id string) (config.Calendar, error) {
+	if id == "" {
+		if index < 0 || index >= len(cfg.Calendars) {
+			return config.Calendar{}, fmt.Errorf("invalid calendar index %d (have %d)", index, len(cfg.Calendars))
+		}
+		return cfg.Calendars[index], nil
+	}
+	for _, cal := range cfg.Calendars {
+		if calendarID(cal) == id {
+			return cal, nil
+		}
+	}
+	return config.Calendar{}, errors.New("this calendar is no longer in the config")
+}
+
+// passwordAccount names the keyring entry for a user's password on one server.
+// Entries made before 0.7.2 have only the username. Keeping servers apart means
+// that connecting to one server cannot change what is sent to another.
+func passwordAccount(server, username string) string {
+	if server == "" {
+		return username
+	}
+	return username + " " + server
+}
+
+// serverOf returns a server URL in the form that identifies the server. The path
+// is part of it, because one host can have several servers.
+func serverOf(rawURL string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(u.Scheme+"://"+u.Host) + strings.TrimRight(u.EscapedPath(), "/"), nil
+}
+
 func newCalendarClient(ctx context.Context, cfg *config.Config, cal config.Calendar) (*caldav.Client, error) {
 	switch cal.Auth {
 	case "", "basic":
-		pw, err := lookupBasicPassword(cal.Username)
+		pw, err := lookupBasicPassword(passwordAccount(cal.Server, cal.Username))
 		if err != nil {
 			return nil, err
 		}

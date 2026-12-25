@@ -15,6 +15,7 @@ import (
 func cmdEdit(args []string) {
 	fs := flag.NewFlagSet("edit", flag.ExitOnError)
 	calIdx := fs.Int("calendar", 0, "calendar index")
+	calID := fs.String("calendar-id", "", "calendar ID from list or calendars, used instead of the index")
 	filename := fs.String("filename", "", "event ICS filename (e.g. uuid.ics)")
 	title := fs.String("title", "", "new event title")
 	startDate := fs.String("start-date", "", "new start date (YYYYMMDD)")
@@ -37,11 +38,10 @@ func cmdEdit(args []string) {
 	if err != nil {
 		exitError("config: " + err.Error())
 	}
-	if *calIdx >= len(cfg.Calendars) {
-		exitError(fmt.Sprintf("invalid calendar index %d", *calIdx))
+	cal, err := selectCalendar(cfg, *calIdx, *calID)
+	if err != nil {
+		exitError(err.Error())
 	}
-
-	cal := cfg.Calendars[*calIdx]
 	if cal.ReadOnly {
 		output.JSON(map[string]any{"success": false, "error": "this calendar is read-only"})
 		return

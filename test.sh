@@ -139,6 +139,21 @@ if [ -f plugin.json ]; then
     else
         fail "pluginId" "CalendarSettings.qml pluginId does not match plugin.json id"
     fi
+
+    # DMS setting components reject undeclared properties, and one of them
+    # keeps the whole settings page from loading (ADR-009).
+    if grep -Eq '^[[:space:]]*password[[:space:]]*:' CalendarSettings.qml; then
+        fail "settings" "CalendarSettings.qml sets a property StringSetting does not have"
+    else
+        pass "CalendarSettings.qml sets no undeclared password property"
+    fi
+
+    # A setting would write the password to disk in plain text (ADR-004).
+    if grep -q 'settingKey: "caldavPassword"' CalendarSettings.qml || ! grep -q 'echoMode: TextInput.Password' CalendarSettings.qml; then
+        fail "settings" "CalendarSettings.qml must mask the password and not save it as a setting"
+    else
+        pass "CalendarSettings.qml masks the password and does not save it as a setting"
+    fi
 fi
 
 # ── ADR count ───────────────────────────────────────────────────────

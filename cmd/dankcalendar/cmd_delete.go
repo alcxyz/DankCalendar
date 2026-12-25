@@ -14,6 +14,7 @@ import (
 func cmdDelete(args []string) {
 	fs := flag.NewFlagSet("delete", flag.ExitOnError)
 	calIdx := fs.Int("calendar", 0, "calendar index")
+	calID := fs.String("calendar-id", "", "calendar ID from list or calendars, used instead of the index")
 	filename := fs.String("filename", "", "event ICS filename (e.g. uuid.ics)")
 	fs.Parse(args)
 
@@ -28,11 +29,10 @@ func cmdDelete(args []string) {
 	if err != nil {
 		exitError("config: " + err.Error())
 	}
-	if *calIdx >= len(cfg.Calendars) {
-		exitError(fmt.Sprintf("invalid calendar index %d", *calIdx))
+	cal, err := selectCalendar(cfg, *calIdx, *calID)
+	if err != nil {
+		exitError(err.Error())
 	}
-
-	cal := cfg.Calendars[*calIdx]
 	if cal.ReadOnly {
 		output.JSON(map[string]any{"success": false, "error": "this calendar is read-only"})
 		return
