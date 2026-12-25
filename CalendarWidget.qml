@@ -9,6 +9,51 @@ PluginComponent {
     id: root
     pluginId: "dankCalendar"
 
+    // The hour or the minute of a time. Every key press that makes a valid number
+    // goes to the form at once, so the form always knows what the field shows. An
+    // empty field stays empty, and the forms are not sent with one.
+    component TimeField: TextInput {
+        property int value: 0
+        property int highest: 59
+        property Item next: null
+        signal edited(int typed)
+
+        function showValue() {
+            text = ("0" + value).slice(-2);
+        }
+
+        width: 28
+        height: 20
+        horizontalAlignment: TextInput.AlignHCenter
+        verticalAlignment: TextInput.AlignVCenter
+        font.pixelSize: Theme.fontSizeSmall
+        font.family: "monospace"
+        color: Theme.surfaceText
+        maximumLength: 2
+        inputMethodHints: Qt.ImhDigitsOnly
+        selectByMouse: true
+        // Only 0 to 9, as other digits would need to be converted.
+        validator: RegularExpressionValidator {
+            regularExpression: highest === 23 ? /[01]?[0-9]|2[0-3]/ : /[0-5]?[0-9]/
+        }
+        onTextEdited: {
+            if (text === "") return;
+            edited(Number(text));
+            if (text.length === 2 && next) next.forceActiveFocus();
+        }
+        onValueChanged: if (text === "" || Number(text) !== value) showValue()
+        onActiveFocusChanged: {
+            if (activeFocus) selectAll();
+            else if (text !== "") showValue();
+        }
+        onVisibleChanged: showValue()
+        Component.onCompleted: showValue()
+        Keys.onTabPressed: event => {
+            event.accepted = true;
+            if (next) next.forceActiveFocus();
+        }
+    }
+
     // ── Persisted settings ──────────────────────────────────────────
     property int lookAheadDays: 14
     property int refreshInterval: 5       // minutes
@@ -39,12 +84,12 @@ PluginComponent {
     // that the event does not go to another one unnoticed.
     property string addCalendarId: ""
     property string addTitle: ""
-    property var addStartDate: new Date()
-    property var addEndDate: {
-        var d = new Date();
-        d.setHours(d.getHours() + 1);
-        return d;
-    }
+    // The day is kept at noon, and the times as minutes since midnight, exactly as
+    // the form shows them. The helper refuses times that do not exist.
+    property var addDay: noon(new Date())
+    property int addStartTime: minutesOf(new Date())
+    property int addEndTime: hourAfter(minutesOf(new Date()))
+    property bool addEndsNextDay: false
     property bool addAllDay: false
     property string addLocation: ""
     property string addDescription: ""
@@ -53,12 +98,14 @@ PluginComponent {
     property bool showEditForm: false
     property var editEvent: null        // the event object being edited
     property string editTitle: ""
-    property var editStartDate: new Date()
-    property var editEndDate: new Date()
+    // Days are kept at noon and times as minutes since midnight, as in the add form.
+    // For an all-day event, the end day is its last day.
+    property var editStartDay: noon(new Date())
+    property var editEndDay: noon(new Date())
+    property int editStartTime: 0
+    property int editEndTime: 0
     property bool editAllDay: false
     property string editOriginalDates: ""
-    // Start and end with their times, while the form is switched to all-day.
-    property var editTimes: null
     property string editError: ""
     property string editLocation: ""
     property string editDescription: ""
@@ -223,12 +270,6 @@ PluginComponent {
     // ── Helpers ─────────────────────────────────────────────────────
     function pad2(n) { return ("0" + n).slice(-2); }
 
-    // Returns "YYYY-MM-DDTHH:MM" — used by add for timed events
-    function formatISO(d) {
-        return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
-               "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
-    }
-
     // Returns "YYYY-MM-DD" — used by add for all-day events
     function formatISODate(d) {
         return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
@@ -240,32 +281,52 @@ PluginComponent {
     }
 
     // Returns "HHMM" — used by edit --start-time / --end-time
-    function formatQcalTime(d) {
-        return pad2(d.getHours()) + pad2(d.getMinutes());
+    function formatQcalTime(minutes) {
+        return pad2(Math.floor(minutes / 60)) + pad2(minutes % 60);
     }
 
-    // Returns a time on a day. If the clock skips midnight on that day, Qt would
-    // answer with a time on the day before.
-    function timeOn(year, month, day, hours, minutes) {
-        var time = new Date(year, month, day, hours, minutes);
-        if (time.getDate() !== new Date(year, month, day, 12).getDate())
-            time = new Date(time.getTime() + 3600000);
-        return time;
+    // The forms calculate only with days and clock times, never with moments, so
+    // that a clock change cannot alter what the user entered. Days are kept at
+    // noon, because in some time zones the clock skips midnight on some days.
+    function noon(d) {
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
     }
 
-    // Returns the end of an event that moves to newStart and keeps its length. The
-    // forms show no seconds, so the length is counted in the minutes they show.
-    function movedEnd(start, end, newStart) {
-        var minutes = Math.floor(end / 60000) - Math.floor(start / 60000);
-        return new Date(newStart.getTime() + minutes * 60000);
+    function dayAfter(day, days) {
+        return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 12);
+    }
+
+    // Reads the day of "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM:SS".
+    function dayOf(text) {
+        var parts = text.split("T")[0].split("-");
+        return new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
+    }
+
+    // Says on which day the edited event ends, if that is not the day it starts.
+    // The time fields do not show it.
+    function editEndDayText() {
+        var end = editAllDay ? editLastDay() : editEndDay;
+        if (end.toDateString() === editStartDay.toDateString()) return "";
+        return "Ends on " + end.toLocaleDateString(Qt.locale(), "dddd d MMMM yyyy");
     }
 
     // ── Add event ───────────────────────────────────────────────────
-    // Moves the new event to another day and keeps its length.
-    function moveAddStart(year, month, day) {
-        var start = timeOn(year, month, day, addStartDate.getHours(), addStartDate.getMinutes());
-        addEndDate = movedEnd(addStartDate, addEndDate, start);
-        addStartDate = start;
+    function minutesOf(d) {
+        return d.getHours() * 60 + d.getMinutes();
+    }
+
+    // The default end. It stays on the same day.
+    function hourAfter(minutes) {
+        return Math.min(minutes + 60, 1439);
+    }
+
+    // Moves a time of the add form and stays on the same day.
+    function stepTime(minutes, by) {
+        return (minutes + by + 1440) % 1440;
+    }
+
+    function addTimeArg(day, minutes) {
+        return formatISODate(day) + "T" + pad2(Math.floor(minutes / 60)) + ":" + pad2(minutes % 60);
     }
 
     function addEvent() {
@@ -283,9 +344,10 @@ PluginComponent {
             "--summary", addTitle];
 
         if (addAllDay) {
-            cmd = cmd.concat(["--start", formatISODate(addStartDate), "--all-day"]);
+            cmd = cmd.concat(["--start", formatISODate(addDay), "--all-day"]);
         } else {
-            cmd = cmd.concat(["--start", formatISO(addStartDate), "--end", formatISO(addEndDate)]);
+            var endDay = dayAfter(addDay, addEndsNextDay ? 1 : 0);
+            cmd = cmd.concat(["--start", addTimeArg(addDay, addStartTime), "--end", addTimeArg(endDay, addEndTime)]);
         }
 
         if (addLocation) { cmd.push("--location"); cmd.push(addLocation); }
@@ -307,10 +369,10 @@ PluginComponent {
                     root.addTitle = "";
                     root.addLocation = "";
                     root.addDescription = "";
-                    root.addStartDate = new Date();
-                    var d = new Date();
-                    d.setHours(d.getHours() + 1);
-                    root.addEndDate = d;
+                    root.addDay = root.noon(new Date());
+                    root.addStartTime = root.minutesOf(new Date());
+                    root.addEndTime = root.hourAfter(root.addStartTime);
+                    root.addEndsNextDay = false;
                     root.addError = "";
                     root.showAddForm = false;
                     root.fetchEvents();
@@ -332,72 +394,58 @@ PluginComponent {
         editDescription = ev.description || "";
         editError = "";
 
+        editStartDay = dayOf(ev.start);
+        editEndDay = dayOf(ev.end);
         if (ev.allDay) {
-            var parts = ev.start.split("-");
-            editStartDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
-            var eParts = ev.end.split("-");
             // The end day of an all-day event is not part of the event.
-            editEndDate = new Date(parseInt(eParts[0]), parseInt(eParts[1]) - 1, parseInt(eParts[2]) - 1, 12);
-            if (editEndDate < editStartDate) editEndDate = editStartDate;
+            editEndDay = dayAfter(editEndDay, -1);
+            if (editEndDay < editStartDay) editEndDay = editStartDay;
+            // For when the event gets times.
+            editStartTime = 12 * 60;
+            editEndTime = 13 * 60;
         } else {
-            editStartDate = new Date(ev.start);
-            editEndDate = new Date(ev.end);
+            editStartTime = timeOf(ev.start);
+            editEndTime = timeOf(ev.end);
         }
 
         editOriginalDates = editDateArgs().join(" ");
-        editTimes = null;
         showEditForm = true;
         showAddForm = false;
     }
 
-    // Moves the edited event to another day and keeps its length. A day is not
-    // always 24 hours, so an all-day event is moved by whole days.
+    // Reads the time of "YYYY-MM-DDTHH:MM:SS" in minutes since midnight.
+    function timeOf(text) {
+        var parts = /T(\d\d):(\d\d)/.exec(text);
+        return parts ? parseInt(parts[1]) * 60 + parseInt(parts[2]) : 0;
+    }
+
+    // Moves the edited event to another day. It keeps its times and number of days.
     function moveEditStart(year, month, day) {
-        var start = timeOn(year, month, day, editStartDate.getHours(), editStartDate.getMinutes());
-        if (editAllDay) {
-            var days = Math.round((Date.UTC(editEndDate.getFullYear(), editEndDate.getMonth(), editEndDate.getDate())
-                - Date.UTC(editStartDate.getFullYear(), editStartDate.getMonth(), editStartDate.getDate())) / 86400000);
-            editEndDate = timeOn(year, month, day + days, editEndDate.getHours(), editEndDate.getMinutes());
-        } else {
-            editEndDate = movedEnd(editStartDate, editEndDate, start);
-        }
-        editStartDate = start;
+        var start = new Date(year, month, day, 12);
+        editEndDay = dayAfter(editEndDay, Math.round((start - editStartDay) / 86400000));
+        editStartDay = start;
     }
 
-    // Switches between an all-day event and an event with times. The times come
-    // back if the switch is turned off again.
-    function toggleEditAllDay() {
-        editAllDay = !editAllDay;
-        if (editAllDay) {
-            editTimes = [editStartDate, editEndDate];
-            // An end at midnight belongs to the day before.
-            editEndDate = noon(new Date(Math.max(editEndDate - 1, editStartDate)));
-            editStartDate = noon(editStartDate);
-        } else if (editTimes) {
-            var day = editStartDate;
-            editStartDate = editTimes[0];
-            editEndDate = editTimes[1];
-            if (day.toDateString() !== editStartDate.toDateString())
-                moveEditStart(day.getFullYear(), day.getMonth(), day.getDate());
-        } else {
-            editEndDate = new Date(editEndDate.getTime() + 3600000);
-        }
+    // Moves the end, also past midnight.
+    function stepEditEnd(by) {
+        var time = editEndTime + by;
+        if (time < 0 || time >= 1440) editEndDay = dayAfter(editEndDay, time < 0 ? -1 : 1);
+        editEndTime = stepTime(editEndTime, by);
     }
 
-    // All-day dates are kept at noon, because in some time zones the clock skips
-    // midnight on some days.
-    function noon(d) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
+    // The last day of the edited event if it is saved as an all-day event. An end
+    // at midnight belongs to the day before.
+    function editLastDay() {
+        return editEndTime === 0 && editEndDay > editStartDay ? dayAfter(editEndDay, -1) : editEndDay;
     }
 
     function editDateArgs() {
         if (!editAllDay) {
-            return ["--start-date", formatQcalDate(editStartDate), "--start-time", formatQcalTime(editStartDate),
-                "--end-date", formatQcalDate(editEndDate), "--end-time", formatQcalTime(editEndDate)];
+            return ["--start-date", formatQcalDate(editStartDay), "--start-time", formatQcalTime(editStartTime),
+                "--end-date", formatQcalDate(editEndDay), "--end-time", formatQcalTime(editEndTime)];
         }
         // The end day of an all-day event is not part of the event.
-        var end = new Date(editEndDate.getFullYear(), editEndDate.getMonth(), editEndDate.getDate() + 1, 12);
-        return ["--all-day", "--start-date", formatQcalDate(editStartDate), "--end-date", formatQcalDate(end)];
+        return ["--all-day", "--start-date", formatQcalDate(editStartDay), "--end-date", formatQcalDate(dayAfter(editLastDay(), 1))];
     }
 
     // Sends only what was changed in the form, because the event may contain more
@@ -500,9 +548,7 @@ PluginComponent {
     }
 
     function eventDayPrefix(ev) {
-        var datePart = ev.start.split("T")[0];
-        var parts = datePart.split("-");
-        var d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
+        var d = dayOf(ev.start);
         var now = new Date();
         var tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
@@ -534,9 +580,7 @@ PluginComponent {
     }
 
     function formatDateHeader(dateStr) {
-        var datePart = dateStr.split("T")[0];
-        var parts = datePart.split("-");
-        var d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
+        var d = dayOf(dateStr);
         var now = new Date();
         var tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
@@ -997,7 +1041,7 @@ PluginComponent {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.moveAddStart(root.addStartDate.getFullYear(), root.addStartDate.getMonth() - 1, root.addStartDate.getDate());
+                                    root.addDay = new Date(root.addDay.getFullYear(), root.addDay.getMonth() - 1, root.addDay.getDate(), 12);
                                 }
                             }
                         }
@@ -1005,7 +1049,7 @@ PluginComponent {
                         StyledText {
                             width: parent.width - 56
                             height: 28
-                            text: root.addStartDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")
+                            text: root.addDay.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                             font.pixelSize: Theme.fontSizeMedium
                             font.weight: Font.Medium
                             color: Theme.surfaceText
@@ -1031,7 +1075,7 @@ PluginComponent {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.moveAddStart(root.addStartDate.getFullYear(), root.addStartDate.getMonth() + 1, root.addStartDate.getDate());
+                                    root.addDay = new Date(root.addDay.getFullYear(), root.addDay.getMonth() + 1, root.addDay.getDate(), 12);
                                 }
                             }
                         }
@@ -1077,8 +1121,8 @@ PluginComponent {
                         columns: 7
                         rows: 6
 
-                        property int displayMonth: root.addStartDate.getMonth()
-                        property int displayYear: root.addStartDate.getFullYear()
+                        property int displayMonth: root.addDay.getMonth()
+                        property int displayYear: root.addDay.getFullYear()
 
                         property date firstDay: {
                             var firstOfMonth = new Date(displayYear, displayMonth, 1, 12);
@@ -1102,7 +1146,7 @@ PluginComponent {
                                 }
                                 property bool isCurrentMonth: dayDate.getMonth() === datePickerGrid.displayMonth
                                 property bool isToday: dayDate.toDateString() === new Date().toDateString()
-                                property bool isSelected: dayDate.toDateString() === root.addStartDate.toDateString()
+                                property bool isSelected: dayDate.toDateString() === root.addDay.toDateString()
 
                                 width: datePickerGrid.width / 7
                                 height: 28
@@ -1134,7 +1178,7 @@ PluginComponent {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.moveAddStart(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate())
+                                    onClicked: root.addDay = root.noon(dayDate)
                                 }
                             }
                         }
@@ -1167,6 +1211,30 @@ PluginComponent {
                                 onClicked: root.addAllDay = !root.addAllDay
                             }
                         }
+
+                        Rectangle {
+                            width: nextDayLabel.width + Theme.spacingM * 2
+                            height: 28
+                            radius: Theme.cornerRadius
+                            visible: !root.addAllDay
+                            color: root.addEndsNextDay
+                                ? Theme.withAlpha(Theme.primary, 0.2)
+                                : Theme.surfaceContainerHigh
+
+                            StyledText {
+                                id: nextDayLabel
+                                text: "Ends next day"
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: root.addEndsNextDay ? Theme.primary : Theme.surfaceVariantText
+                                anchors.centerIn: parent
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.addEndsNextDay = !root.addEndsNextDay
+                            }
+                        }
                     }
                 }
 
@@ -1175,22 +1243,6 @@ PluginComponent {
                     spacing: Theme.spacingXS
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !root.addAllDay
-
-                    property string startHH: ("0" + root.addStartDate.getHours()).slice(-2)
-                    property string startMM: ("0" + root.addStartDate.getMinutes()).slice(-2)
-                    property string endHH: ("0" + root.addEndDate.getHours()).slice(-2)
-                    property string endMM: ("0" + root.addEndDate.getMinutes()).slice(-2)
-
-                    function applyTime(target, field, text) {
-                        var val = parseInt(text);
-                        if (isNaN(val)) return;
-                        var d = new Date(target === "start" ? root.addStartDate : root.addEndDate);
-                        d = root.timeOn(d.getFullYear(), d.getMonth(), d.getDate(),
-                            field === "h" ? Math.max(0, Math.min(23, val)) : d.getHours(),
-                            field === "h" ? d.getMinutes() : Math.max(0, Math.min(59, val)));
-                        if (target === "start") root.addStartDate = d;
-                        else root.addEndDate = d;
-                    }
 
                     StyledText {
                         text: "Start"
@@ -1206,31 +1258,20 @@ PluginComponent {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addStartDate = new Date(root.addStartDate.getTime() + 3600000)
+                            onClicked: root.addStartTime = root.stepTime(root.addStartTime, 60)
                         }
-                        TextInput {
+                        TimeField {
                             id: startHourInput
-                            width: 28; height: 20
-                            horizontalAlignment: TextInput.AlignHCenter
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.startHH
-                            font.pixelSize: Theme.fontSizeSmall
-                            font.family: "monospace"
-                            color: Theme.surfaceText
-                            maximumLength: 2
-                            inputMethodHints: Qt.ImhDigitsOnly
-                            selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 23 }
-                            onEditingFinished: parent.parent.applyTime("start", "h", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: startMinInput.forceActiveFocus()
-                            onTextChanged: if (activeFocus && text.length === 2) startMinInput.forceActiveFocus()
+                            value: Math.floor(root.addStartTime / 60)
+                            highest: 23
+                            next: startMinInput
+                            onEdited: typed => root.addStartTime = typed * 60 + root.addStartTime % 60
                         }
                         DankActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addStartDate = new Date(root.addStartDate.getTime() - 3600000)
+                            onClicked: root.addStartTime = root.stepTime(root.addStartTime, -60)
                         }
                     }
 
@@ -1248,31 +1289,20 @@ PluginComponent {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addStartDate = new Date(root.addStartDate.getTime() + 300000)
+                            onClicked: root.addStartTime = root.stepTime(root.addStartTime, 5)
                         }
-                        TextInput {
+                        TimeField {
                             id: startMinInput
-                            width: 28; height: 20
-                            horizontalAlignment: TextInput.AlignHCenter
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.startMM
-                            font.pixelSize: Theme.fontSizeSmall
-                            font.family: "monospace"
-                            color: Theme.surfaceText
-                            maximumLength: 2
-                            inputMethodHints: Qt.ImhDigitsOnly
-                            selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 59 }
-                            onEditingFinished: parent.parent.applyTime("start", "m", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: endHourInput.forceActiveFocus()
-                            onTextChanged: if (activeFocus && text.length === 2) endHourInput.forceActiveFocus()
+                            value: root.addStartTime % 60
+                            highest: 59
+                            next: endHourInput
+                            onEdited: typed => root.addStartTime += typed - root.addStartTime % 60
                         }
                         DankActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addStartDate = new Date(root.addStartDate.getTime() - 300000)
+                            onClicked: root.addStartTime = root.stepTime(root.addStartTime, -5)
                         }
                     }
 
@@ -1292,31 +1322,20 @@ PluginComponent {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addEndDate = new Date(root.addEndDate.getTime() + 3600000)
+                            onClicked: root.addEndTime = root.stepTime(root.addEndTime, 60)
                         }
-                        TextInput {
+                        TimeField {
                             id: endHourInput
-                            width: 28; height: 20
-                            horizontalAlignment: TextInput.AlignHCenter
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.endHH
-                            font.pixelSize: Theme.fontSizeSmall
-                            font.family: "monospace"
-                            color: Theme.surfaceText
-                            maximumLength: 2
-                            inputMethodHints: Qt.ImhDigitsOnly
-                            selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 23 }
-                            onEditingFinished: parent.parent.applyTime("end", "h", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: endMinInput.forceActiveFocus()
-                            onTextChanged: if (activeFocus && text.length === 2) endMinInput.forceActiveFocus()
+                            value: Math.floor(root.addEndTime / 60)
+                            highest: 23
+                            next: endMinInput
+                            onEdited: typed => root.addEndTime = typed * 60 + root.addEndTime % 60
                         }
                         DankActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addEndDate = new Date(root.addEndDate.getTime() - 3600000)
+                            onClicked: root.addEndTime = root.stepTime(root.addEndTime, -60)
                         }
                     }
 
@@ -1334,30 +1353,19 @@ PluginComponent {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addEndDate = new Date(root.addEndDate.getTime() + 300000)
+                            onClicked: root.addEndTime = root.stepTime(root.addEndTime, 5)
                         }
-                        TextInput {
+                        TimeField {
                             id: endMinInput
-                            width: 28; height: 20
-                            horizontalAlignment: TextInput.AlignHCenter
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.endMM
-                            font.pixelSize: Theme.fontSizeSmall
-                            font.family: "monospace"
-                            color: Theme.surfaceText
-                            maximumLength: 2
-                            inputMethodHints: Qt.ImhDigitsOnly
-                            selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 59 }
-                            onEditingFinished: parent.parent.applyTime("end", "m", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: event.accepted = true
+                            value: root.addEndTime % 60
+                            highest: 59
+                            onEdited: typed => root.addEndTime += typed - root.addEndTime % 60
                         }
                         DankActionButton {
                             anchors.horizontalCenter: parent.horizontalCenter
                             iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20
                             iconColor: Theme.withAlpha(Theme.surfaceText, 0.5)
-                            onClicked: root.addEndDate = new Date(root.addEndDate.getTime() - 300000)
+                            onClicked: root.addEndTime = root.stepTime(root.addEndTime, -5)
                         }
                     }
                 }
@@ -1392,7 +1400,13 @@ PluginComponent {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.addEvent()
+                        onClicked: {
+                            const fields = [startHourInput, startMinInput, endHourInput, endMinInput];
+                            if (!root.addAllDay && fields.some(f => f.text === ""))
+                                root.addError = "Enter the whole time first.";
+                            else
+                                root.addEvent();
+                        }
                     }
                 }
             }
@@ -1564,13 +1578,13 @@ PluginComponent {
                             DankIcon { anchors.centerIn: parent; name: "chevron_left"; size: 14; color: Theme.primary }
                             MouseArea {
                                 id: editPrevMonth; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: root.moveEditStart(root.editStartDate.getFullYear(), root.editStartDate.getMonth() - 1, root.editStartDate.getDate())
+                                onClicked: root.moveEditStart(root.editStartDay.getFullYear(), root.editStartDay.getMonth() - 1, root.editStartDay.getDate())
                             }
                         }
 
                         StyledText {
                             width: parent.width - 56; height: 28
-                            text: root.editStartDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")
+                            text: root.editStartDay.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                             font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Medium
                             color: Theme.surfaceText
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
@@ -1583,7 +1597,7 @@ PluginComponent {
                             DankIcon { anchors.centerIn: parent; name: "chevron_right"; size: 14; color: Theme.primary }
                             MouseArea {
                                 id: editNextMonth; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: root.moveEditStart(root.editStartDate.getFullYear(), root.editStartDate.getMonth() + 1, root.editStartDate.getDate())
+                                onClicked: root.moveEditStart(root.editStartDay.getFullYear(), root.editStartDay.getMonth() + 1, root.editStartDay.getDate())
                             }
                         }
                     }
@@ -1607,8 +1621,8 @@ PluginComponent {
                         id: editDateGrid
                         width: parent.width; columns: 7; rows: 6
 
-                        property int displayMonth: root.editStartDate.getMonth()
-                        property int displayYear: root.editStartDate.getFullYear()
+                        property int displayMonth: root.editStartDay.getMonth()
+                        property int displayYear: root.editStartDay.getFullYear()
                         property date firstDay: {
                             var firstOfMonth = new Date(displayYear, displayMonth, 1, 12);
                             var jsFirst = (Qt.locale().firstDayOfWeek) % 7;
@@ -1623,7 +1637,7 @@ PluginComponent {
                                 property date dayDate: { var d = new Date(editDateGrid.firstDay); d.setDate(d.getDate() + index); return d; }
                                 property bool isCurrentMonth: dayDate.getMonth() === editDateGrid.displayMonth
                                 property bool isToday: dayDate.toDateString() === new Date().toDateString()
-                                property bool isSelected: dayDate.toDateString() === root.editStartDate.toDateString()
+                                property bool isSelected: dayDate.toDateString() === root.editStartDay.toDateString()
 
                                 width: editDateGrid.width / 7; height: 28; color: "transparent"
 
@@ -1653,7 +1667,7 @@ PluginComponent {
                             radius: Theme.cornerRadius
                             color: root.editAllDay ? Theme.withAlpha(Theme.primary, 0.2) : Theme.surfaceContainerHigh
                             StyledText { id: editAlldayLabel; text: "All day"; font.pixelSize: Theme.fontSizeSmall; color: root.editAllDay ? Theme.primary : Theme.surfaceVariantText; anchors.centerIn: parent }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleEditAllDay() }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.editAllDay = !root.editAllDay }
                         }
                     }
                 }
@@ -1664,58 +1678,34 @@ PluginComponent {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !root.editAllDay
 
-                    property string startHH: ("0" + root.editStartDate.getHours()).slice(-2)
-                    property string startMM: ("0" + root.editStartDate.getMinutes()).slice(-2)
-                    property string endHH: ("0" + root.editEndDate.getHours()).slice(-2)
-                    property string endMM: ("0" + root.editEndDate.getMinutes()).slice(-2)
-
-                    function applyTime(target, field, text) {
-                        var val = parseInt(text);
-                        if (isNaN(val)) return;
-                        var d = new Date(target === "start" ? root.editStartDate : root.editEndDate);
-                        d = root.timeOn(d.getFullYear(), d.getMonth(), d.getDate(),
-                            field === "h" ? Math.max(0, Math.min(23, val)) : d.getHours(),
-                            field === "h" ? d.getMinutes() : Math.max(0, Math.min(59, val)));
-                        if (target === "start") root.editStartDate = d;
-                        else root.editEndDate = d;
-                    }
-
                     StyledText { text: "Start"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceVariantText; anchors.verticalCenter: parent.verticalCenter }
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartDate = new Date(root.editStartDate.getTime() + 3600000) }
-                        TextInput {
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, 60) }
+                        TimeField {
                             id: editStartHourInput
-                            width: 28; height: 20; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.startHH; font.pixelSize: Theme.fontSizeSmall; font.family: "monospace"; color: Theme.surfaceText
-                            maximumLength: 2; inputMethodHints: Qt.ImhDigitsOnly; selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 23 }
-                            onEditingFinished: parent.parent.applyTime("start", "h", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: editStartMinInput.forceActiveFocus()
-                            onTextChanged: if (activeFocus && text.length === 2) editStartMinInput.forceActiveFocus()
+                            value: Math.floor(root.editStartTime / 60)
+                            highest: 23
+                            next: editStartMinInput
+                            onEdited: typed => root.editStartTime = typed * 60 + root.editStartTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartDate = new Date(root.editStartDate.getTime() - 3600000) }
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, -60) }
                     }
 
                     StyledText { text: ":"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceText; anchors.verticalCenter: parent.verticalCenter }
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartDate = new Date(root.editStartDate.getTime() + 300000) }
-                        TextInput {
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, 5) }
+                        TimeField {
                             id: editStartMinInput
-                            width: 28; height: 20; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.startMM; font.pixelSize: Theme.fontSizeSmall; font.family: "monospace"; color: Theme.surfaceText
-                            maximumLength: 2; inputMethodHints: Qt.ImhDigitsOnly; selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 59 }
-                            onEditingFinished: parent.parent.applyTime("start", "m", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: editEndHourInput.forceActiveFocus()
-                            onTextChanged: if (activeFocus && text.length === 2) editEndHourInput.forceActiveFocus()
+                            value: root.editStartTime % 60
+                            highest: 59
+                            next: editEndHourInput
+                            onEdited: typed => root.editStartTime += typed - root.editStartTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartDate = new Date(root.editStartDate.getTime() - 300000) }
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editStartTime = root.stepTime(root.editStartTime, -5) }
                     }
 
                     Item { width: Theme.spacingS; height: 1 }
@@ -1724,38 +1714,41 @@ PluginComponent {
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editEndDate = new Date(root.editEndDate.getTime() + 3600000) }
-                        TextInput {
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(60) }
+                        TimeField {
                             id: editEndHourInput
-                            width: 28; height: 20; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.endHH; font.pixelSize: Theme.fontSizeSmall; font.family: "monospace"; color: Theme.surfaceText
-                            maximumLength: 2; inputMethodHints: Qt.ImhDigitsOnly; selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 23 }
-                            onEditingFinished: parent.parent.applyTime("end", "h", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: editEndMinInput.forceActiveFocus()
-                            onTextChanged: if (activeFocus && text.length === 2) editEndMinInput.forceActiveFocus()
+                            value: Math.floor(root.editEndTime / 60)
+                            highest: 23
+                            next: editEndMinInput
+                            onEdited: typed => root.editEndTime = typed * 60 + root.editEndTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editEndDate = new Date(root.editEndDate.getTime() - 3600000) }
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(-60) }
                     }
 
                     StyledText { text: ":"; font.pixelSize: Theme.fontSizeSmall; color: Theme.surfaceText; anchors.verticalCenter: parent.verticalCenter }
 
                     Column {
                         spacing: 2
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editEndDate = new Date(root.editEndDate.getTime() + 300000) }
-                        TextInput {
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_up"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(5) }
+                        TimeField {
                             id: editEndMinInput
-                            width: 28; height: 20; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
-                            text: parent.parent.endMM; font.pixelSize: Theme.fontSizeSmall; font.family: "monospace"; color: Theme.surfaceText
-                            maximumLength: 2; inputMethodHints: Qt.ImhDigitsOnly; selectByMouse: true
-                            validator: IntValidator { bottom: 0; top: 59 }
-                            onEditingFinished: parent.parent.applyTime("end", "m", text)
-                            onActiveFocusChanged: if (activeFocus) selectAll()
-                            Keys.onTabPressed: event.accepted = true
+                            value: root.editEndTime % 60
+                            highest: 59
+                            onEdited: typed => root.editEndTime += typed - root.editEndTime % 60
                         }
-                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.editEndDate = new Date(root.editEndDate.getTime() - 300000) }
+                        DankActionButton { anchors.horizontalCenter: parent.horizontalCenter; iconName: "keyboard_arrow_down"; iconSize: 12; buttonSize: 20; iconColor: Theme.withAlpha(Theme.surfaceText, 0.5); onClicked: root.stepEditEnd(-5) }
                     }
+                }
+
+                // End day, if it is not the start day
+                StyledText {
+                    text: root.editEndDayText()
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.surfaceVariantText
+                    visible: text !== ""
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
                 }
 
                 // Edit error message
@@ -1777,7 +1770,19 @@ PluginComponent {
                         radius: Theme.cornerRadius
                         color: mouseSave.containsMouse ? Theme.withAlpha(Theme.primary, 0.3) : Theme.primary
                         StyledText { text: "Save"; font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Medium; color: "#ffffff"; anchors.centerIn: parent }
-                        MouseArea { id: mouseSave; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.saveEdit() }
+                        MouseArea {
+                            id: mouseSave
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                const fields = [editStartHourInput, editStartMinInput, editEndHourInput, editEndMinInput];
+                                if (!root.editAllDay && fields.some(f => f.text === ""))
+                                    root.editError = "Enter the whole time first.";
+                                else
+                                    root.saveEdit();
+                            }
+                        }
                     }
 
                     Rectangle {

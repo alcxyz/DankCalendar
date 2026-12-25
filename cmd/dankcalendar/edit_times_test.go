@@ -75,7 +75,7 @@ func TestChangeICSTimes(t *testing.T) {
 	}
 }
 
-func TestChangeICSTimesInAnotherZoneThanTheComputer(t *testing.T) {
+func TestChangeICSTimesDoesNotDependOnTheComputer(t *testing.T) {
 	old := time.Local
 	defer func() { time.Local = old }()
 	event := func(times string) string { return "BEGIN:VEVENT\n" + times + "\nEND:VEVENT\n" }
@@ -87,8 +87,8 @@ func TestChangeICSTimesInAnotherZoneThanTheComputer(t *testing.T) {
 		{"moved onto a clock change", "UTC", "Europe/Oslo", "DTSTART:20270327T003000Z\nDURATION:PT2H", requestedTime{"20270328", "0130"}, requestedTime{"20270328", "0330"}, ""},
 		{"moved away from a clock change", "UTC", "Europe/Oslo", "DTSTART:20270328T003000Z\nDURATION:PT2H", requestedTime{"20270330", "0130"}, requestedTime{"20270330", "0430"}, ""},
 		{"moved past a clock change", "UTC", "Europe/Oslo", "DTSTART:20270327T003000Z\nDURATION:PT2H", requestedTime{"20270329", "0130"}, requestedTime{"20270329", "0330"}, "DTSTART:20270328T233000Z\nDTEND:20270329T013000Z"},
-		{"end skipped by the computer", "Europe/Oslo", "UTC", "DTSTART:20270328T003000Z\nDTEND:20270328T023000Z", requestedTime{"20270329", "0030"}, requestedTime{"20270329", "0130"}, ""},
-		{"end shown twice by the computer", "Europe/Oslo", "UTC", "DTSTART:20271031T003000Z\nDTEND:20271031T023000Z", requestedTime{"20271101", "0030"}, requestedTime{"20271101", "0330"}, ""},
+		{"the same on a computer in that zone", "Europe/Oslo", "Europe/Oslo", "DTSTART:20270327T003000Z\nDURATION:PT2H", requestedTime{"20270328", "0130"}, requestedTime{"20270328", "0330"}, ""},
+		{"clocks change only on the computer", "Europe/Oslo", "UTC", "DTSTART:20270328T003000Z\nDTEND:20270328T023000Z", requestedTime{"20270329", "0030"}, requestedTime{"20270329", "0230"}, "DTSTART:20270329T003000Z\nDTEND:20270329T023000Z"},
 	} {
 		computer, err := time.LoadLocation(tc.computer)
 		if err != nil {

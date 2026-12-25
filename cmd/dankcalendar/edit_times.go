@@ -17,8 +17,6 @@ type requestedTime struct{ date, clock string }
 // when the clocks change.
 const clockChangeError = "The clocks change around the time of this event. Choose another time, or use your calendar app."
 
-const endBeforeStartError = "The event must end after it starts. To end it on the next day, move the end hour up past midnight."
-
 // shownTwice reports whether the clock in loc shows the time of t twice, because
 // the clocks go back. Without its offset from UTC, such a time can mean two moments.
 func shownTwice(t time.Time, loc *time.Location) bool {
@@ -34,37 +32,25 @@ func shownTwice(t time.Time, loc *time.Location) bool {
 	return false
 }
 
-// sameLengthInForm reports whether the widget sees the real length of an event. It
-// shows the times in the configured time zone, but calculates with them in the
-// time zone of the computer, where the clocks can change on other days. A time
-// that the clock there skips or shows twice has no certain meaning in the widget.
-func sameLengthInForm(start, end ical.Time, local *time.Location) bool {
-	const layout = "2006-01-02T15:04:05"
-	var form [2]time.Time
-	for i, shown := range []string{start.Display(local), end.Display(local)} {
-		t, err := time.ParseInLocation(layout, shown, time.Local)
-		if err != nil || t.Format(layout) != shown || shownTwice(t, time.Local) {
-			return false
-		}
-		form[i] = t
-	}
-	return form[1].Sub(form[0]) == end.T.Sub(start.T)
-}
-
-// checkClockChange refuses times that can be misunderstood because the clocks
-// change. The widget and the saved event both use times without an offset, so
-// each must mean one moment in the widget's zone and in the event's zone, and the
-// widget must have seen the real length of the event.
-func checkClockChange(start, end ical.Time, local *time.Location) error {
-	for _, t := range []ical.Time{start, end} {
+// checkClock refuses a time that the clock shows twice in one of the time zones
+// that matter: the form's and the event's own.
+func checkClock(times []ical.Time, local *time.Location) error {
+	for _, t := range times {
 		if shownTwice(t.T, local) || shownTwice(t.T, t.T.Location()) {
 			return errors.New(clockChangeError)
 		}
 	}
-	if !sameLengthInForm(start, end, local) {
-		return errors.New(clockChangeError)
-	}
 	return nil
+}
+
+// lengthIsShown reports whether an event is as long as the clock says, which it
+// is not if the clocks change while it lasts. The form keeps the clock times when
+// it moves an event, so that is the only length it can keep.
+func lengthIsShown(start, end ical.Time, local *time.Location) bool {
+	const layout = "2006-01-02T15:04:05"
+	shownStart, err1 := time.Parse(layout, start.Display(local))
+	shownEnd, err2 := time.Parse(layout, end.Display(local))
+	return err1 == nil && err2 == nil && shownEnd.Sub(shownStart) == end.T.Sub(start.T)
 }
 
 // changeICSTimes changes the start and end of an event. A start or end that
@@ -108,18 +94,21 @@ func changeICSTimes(ics string, start, end requestedTime, allDay bool, timezone 
 	}
 	if !newStart.AllDay {
 		if !oldStart.AllDay {
-			if err := checkClockChange(oldStart, oldEnd, local); err != nil {
+			if err := checkClock([]ical.Time{oldStart, oldEnd}, local); err != nil {
 				return "", err
 			}
+			if !lengthIsShown(oldStart, oldEnd, local) || !lengthIsShown(newStart, newEnd, local) {
+				return "", errors.New(clockChangeError)
+			}
 		}
-		if err := checkClockChange(newStart, newEnd, local); err != nil {
+		if err := checkClock([]ical.Time{newStart, newEnd}, local); err != nil {
 			return "", err
 		}
 	}
 	// Only an event that already had no length may keep having none.
 	noLength := !newStart.AllDay && oldEnd.T.Equal(oldStart.T)
 	if newEnd.T.Before(newStart.T) || newEnd.T.Equal(newStart.T) && !noLength {
-		return "", errors.New(endBeforeStartError)
+		return "", errors.New("The event must end after it starts. To end it on the next day, move the end hour up past midnight.")
 	}
 
 	if newStart != oldStart {

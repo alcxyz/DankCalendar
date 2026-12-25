@@ -99,12 +99,12 @@ func newEventTimes(startStr, endStr string, allDay bool, local *time.Location) (
 		if start.Format(layout) != startStr || endStr != "" && end.Format(layout) != endStr {
 			return start, end, errors.New(clockChangeError)
 		}
-		if err := checkClockChange(ical.Time{T: start}, ical.Time{T: end}, local); err != nil {
+		if err := checkClock([]ical.Time{{T: start}, {T: end}}, local); err != nil {
 			return start, end, err
 		}
 	}
 	if !end.After(start) {
-		return start, end, errors.New(endBeforeStartError)
+		return start, end, errors.New("The event must end after it starts. Does it end on the next day?")
 	}
 	return start, end, nil
 }

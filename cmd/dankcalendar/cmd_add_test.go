@@ -25,8 +25,8 @@ func TestNewEventTimes(t *testing.T) {
 		{"no end, end shown twice", "America/New_York", "America/New_York", "2027-11-07T00:30", "", false, ""},
 		{"before the repeated hour", "America/New_York", "America/New_York", "2027-11-06T23:30", "2027-11-07T00:30", false, "20271106T233000 20271107T003000"},
 		{"start skipped", "Europe/Oslo", "Europe/Oslo", "2027-03-28T02:30", "2027-03-28T04:00", false, ""},
-		{"clocks change only in the configured zone", "UTC", "Europe/Oslo", "2027-03-28T01:30", "2027-03-28T03:30", false, ""},
-		{"clocks change only on the computer", "Europe/Oslo", "UTC", "2027-03-28T01:30", "2027-03-28T03:30", false, ""},
+		{"over the skipped hour", "Europe/Oslo", "Europe/Oslo", "2027-03-27T23:00", "2027-03-28T07:00", false, "20270327T230000 20270328T070000"},
+		{"skipped only on the computer", "Europe/Oslo", "UTC", "2027-03-28T02:30", "2027-03-28T03:30", false, "20270328T023000 20270328T033000"},
 		{"not a time", "UTC", "UTC", "tomorrow", "", false, ""},
 	} {
 		computer, err1 := time.LoadLocation(tc.computer)
