@@ -132,8 +132,9 @@ func applyDiscovery(cfg *config.Config, server, user string, urls []string) (old
 		collections[collectionOf(url)] = true
 	}
 
-	// Calendars of other users and servers stay as they are. The same calendar
-	// listed twice is kept once, so that it cannot be matched twice below.
+	// Calendars of other users stay as they are, and those of other servers too
+	// unless this server has the same address. The same calendar listed twice is
+	// kept once, so that it cannot be matched twice below.
 	mine := func(c config.Calendar) bool {
 		return c.Username == user && c.Auth != "google-oauth" &&
 			(found[calendarKey(c.URL)] || belongsTo(c, server, collections))

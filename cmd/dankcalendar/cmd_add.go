@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -41,34 +42,9 @@ func cmdAdd(args []string) {
 		return
 	}
 
-	var start, end time.Time
-
-	if *allDay {
-		start, err = time.Parse("2006-01-02", *startStr)
-		if err != nil {
-			exitError("invalid start date: " + err.Error())
-		}
-		if *endStr != "" {
-			end, err = time.Parse("2006-01-02", *endStr)
-			if err != nil {
-				exitError("invalid end date: " + err.Error())
-			}
-		} else {
-			end = start.AddDate(0, 0, 1)
-		}
-	} else {
-		start, err = time.ParseInLocation("2006-01-02T15:04", *startStr, time.Now().Location())
-		if err != nil {
-			exitError("invalid start time: " + err.Error())
-		}
-		if *endStr != "" {
-			end, err = time.ParseInLocation("2006-01-02T15:04", *endStr, time.Now().Location())
-			if err != nil {
-				exitError("invalid end time: " + err.Error())
-			}
-		} else {
-			end = start.Add(time.Hour)
-		}
+	start, end, err := newEventTimes(*startStr, *endStr, *allDay, ical.LoadLocation(cfg.Timezone))
+	if err != nil {
+		exitError(err.Error())
 	}
 
 	uid := generateUID()
@@ -101,6 +77,36 @@ func cmdAdd(args []string) {
 		}
 		output.JSON(map[string]any{"success": false, "error": msg})
 	}
+}
+
+// newEventTimes reads the start and end of a new event in the configured time
+// zone. Without an end, the event lasts an hour or a day.
+func newEventTimes(startStr, endStr string, allDay bool, local *time.Location) (start, end time.Time, err error) {
+	layout, length := "2006-01-02T15:04", time.Hour
+	if allDay {
+		layout, length, local = "2006-01-02", 24*time.Hour, time.UTC
+	}
+	if start, err = time.ParseInLocation(layout, startStr, local); err != nil {
+		return start, end, fmt.Errorf("invalid start: %w", err)
+	}
+	end = start.Add(length)
+	if endStr != "" {
+		if end, err = time.ParseInLocation(layout, endStr, local); err != nil {
+			return start, end, fmt.Errorf("invalid end: %w", err)
+		}
+	}
+	if !allDay {
+		if start.Format(layout) != startStr || endStr != "" && end.Format(layout) != endStr {
+			return start, end, errors.New(clockChangeError)
+		}
+		if err := checkClockChange(ical.Time{T: start}, ical.Time{T: end}, local); err != nil {
+			return start, end, err
+		}
+	}
+	if !end.After(start) {
+		return start, end, errors.New(endBeforeStartError)
+	}
+	return start, end, nil
 }
 
 func generateUID() string {

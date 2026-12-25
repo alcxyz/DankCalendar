@@ -57,8 +57,8 @@ PluginComponent {
     property var editEndDate: new Date()
     property bool editAllDay: false
     property string editOriginalDates: ""
-    // Whether the end is still the midnight after an all-day event.
-    property bool editEndIsMidnight: false
+    // Start and end with their times, while the form is switched to all-day.
+    property var editTimes: null
     property string editError: ""
     property string editLocation: ""
     property string editDescription: ""
@@ -244,7 +244,30 @@ PluginComponent {
         return pad2(d.getHours()) + pad2(d.getMinutes());
     }
 
+    // Returns a time on a day. If the clock skips midnight on that day, Qt would
+    // answer with a time on the day before.
+    function timeOn(year, month, day, hours, minutes) {
+        var time = new Date(year, month, day, hours, minutes);
+        if (time.getDate() !== new Date(year, month, day, 12).getDate())
+            time = new Date(time.getTime() + 3600000);
+        return time;
+    }
+
+    // Returns the end of an event that moves to newStart and keeps its length. The
+    // forms show no seconds, so the length is counted in the minutes they show.
+    function movedEnd(start, end, newStart) {
+        var minutes = Math.floor(end / 60000) - Math.floor(start / 60000);
+        return new Date(newStart.getTime() + minutes * 60000);
+    }
+
     // ── Add event ───────────────────────────────────────────────────
+    // Moves the new event to another day and keeps its length.
+    function moveAddStart(year, month, day) {
+        var start = timeOn(year, month, day, addStartDate.getHours(), addStartDate.getMinutes());
+        addEndDate = movedEnd(addStartDate, addEndDate, start);
+        addStartDate = start;
+    }
+
     function addEvent() {
         if (!addTitle) return;
         // Only add to a calendar that the form shows as selected.
@@ -311,16 +334,18 @@ PluginComponent {
 
         if (ev.allDay) {
             var parts = ev.start.split("-");
-            editStartDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+            editStartDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
             var eParts = ev.end.split("-");
-            editEndDate = new Date(parseInt(eParts[0]), parseInt(eParts[1]) - 1, parseInt(eParts[2]));
+            // The end day of an all-day event is not part of the event.
+            editEndDate = new Date(parseInt(eParts[0]), parseInt(eParts[1]) - 1, parseInt(eParts[2]) - 1, 12);
+            if (editEndDate < editStartDate) editEndDate = editStartDate;
         } else {
             editStartDate = new Date(ev.start);
             editEndDate = new Date(ev.end);
         }
 
         editOriginalDates = editDateArgs().join(" ");
-        editEndIsMidnight = ev.allDay;
+        editTimes = null;
         showEditForm = true;
         showAddForm = false;
     }
@@ -328,26 +353,41 @@ PluginComponent {
     // Moves the edited event to another day and keeps its length. A day is not
     // always 24 hours, so an all-day event is moved by whole days.
     function moveEditStart(year, month, day) {
-        var start = new Date(year, month, day, editStartDate.getHours(), editStartDate.getMinutes());
+        var start = timeOn(year, month, day, editStartDate.getHours(), editStartDate.getMinutes());
         if (editAllDay) {
             var days = Math.round((Date.UTC(editEndDate.getFullYear(), editEndDate.getMonth(), editEndDate.getDate())
                 - Date.UTC(editStartDate.getFullYear(), editStartDate.getMonth(), editStartDate.getDate())) / 86400000);
-            editEndDate = new Date(year, month, day + days, editEndDate.getHours(), editEndDate.getMinutes());
+            editEndDate = timeOn(year, month, day + days, editEndDate.getHours(), editEndDate.getMinutes());
         } else {
-            editEndDate = new Date(start.getTime() + (editEndDate - editStartDate));
+            editEndDate = movedEnd(editStartDate, editEndDate, start);
         }
         editStartDate = start;
     }
 
-    // Switches between an all-day event and an event with times.
+    // Switches between an all-day event and an event with times. The times come
+    // back if the switch is turned off again.
     function toggleEditAllDay() {
         editAllDay = !editAllDay;
-        if (editAllDay || !editEndIsMidnight) return;
-        editEndIsMidnight = false;
-        // The end of an all-day event is midnight after its last day. The form
-        // shows only the time, so begin with an end on that last day.
-        var last = new Date(Math.max(editEndDate - 1, editStartDate));
-        editEndDate = new Date(last.getFullYear(), last.getMonth(), last.getDate(), editStartDate.getHours() + 1, editStartDate.getMinutes());
+        if (editAllDay) {
+            editTimes = [editStartDate, editEndDate];
+            // An end at midnight belongs to the day before.
+            editEndDate = noon(new Date(Math.max(editEndDate - 1, editStartDate)));
+            editStartDate = noon(editStartDate);
+        } else if (editTimes) {
+            var day = editStartDate;
+            editStartDate = editTimes[0];
+            editEndDate = editTimes[1];
+            if (day.toDateString() !== editStartDate.toDateString())
+                moveEditStart(day.getFullYear(), day.getMonth(), day.getDate());
+        } else {
+            editEndDate = new Date(editEndDate.getTime() + 3600000);
+        }
+    }
+
+    // All-day dates are kept at noon, because in some time zones the clock skips
+    // midnight on some days.
+    function noon(d) {
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
     }
 
     function editDateArgs() {
@@ -355,10 +395,8 @@ PluginComponent {
             return ["--start-date", formatQcalDate(editStartDate), "--start-time", formatQcalTime(editStartDate),
                 "--end-date", formatQcalDate(editEndDate), "--end-time", formatQcalTime(editEndDate)];
         }
-        // The end day of an all-day event is not part of the event. Midnight
-        // belongs to the day before, for events with times as well.
-        var last = new Date(Math.max(editEndDate - 1, editStartDate));
-        var end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+        // The end day of an all-day event is not part of the event.
+        var end = new Date(editEndDate.getFullYear(), editEndDate.getMonth(), editEndDate.getDate() + 1, 12);
         return ["--all-day", "--start-date", formatQcalDate(editStartDate), "--end-date", formatQcalDate(end)];
     }
 
@@ -464,7 +502,7 @@ PluginComponent {
     function eventDayPrefix(ev) {
         var datePart = ev.start.split("T")[0];
         var parts = datePart.split("-");
-        var d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+        var d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
         var now = new Date();
         var tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
@@ -498,7 +536,7 @@ PluginComponent {
     function formatDateHeader(dateStr) {
         var datePart = dateStr.split("T")[0];
         var parts = datePart.split("-");
-        var d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+        var d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 12);
         var now = new Date();
         var tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
@@ -959,9 +997,7 @@ PluginComponent {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    var d = new Date(root.addStartDate);
-                                    d.setMonth(d.getMonth() - 1);
-                                    root.addStartDate = d;
+                                    root.moveAddStart(root.addStartDate.getFullYear(), root.addStartDate.getMonth() - 1, root.addStartDate.getDate());
                                 }
                             }
                         }
@@ -995,9 +1031,7 @@ PluginComponent {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    var d = new Date(root.addStartDate);
-                                    d.setMonth(d.getMonth() + 1);
-                                    root.addStartDate = d;
+                                    root.moveAddStart(root.addStartDate.getFullYear(), root.addStartDate.getMonth() + 1, root.addStartDate.getDate());
                                 }
                             }
                         }
@@ -1047,7 +1081,7 @@ PluginComponent {
                         property int displayYear: root.addStartDate.getFullYear()
 
                         property date firstDay: {
-                            var firstOfMonth = new Date(displayYear, displayMonth, 1);
+                            var firstOfMonth = new Date(displayYear, displayMonth, 1, 12);
                             var loc = Qt.locale();
                             var jsFirst = (loc.firstDayOfWeek) % 7;
                             var dow = firstOfMonth.getDay();
@@ -1100,17 +1134,7 @@ PluginComponent {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        var d = new Date(dayDate);
-                                        d.setHours(root.addStartDate.getHours());
-                                        d.setMinutes(root.addStartDate.getMinutes());
-                                        root.addStartDate = d;
-                                        var e = new Date(root.addEndDate);
-                                        e.setFullYear(d.getFullYear());
-                                        e.setMonth(d.getMonth());
-                                        e.setDate(d.getDate());
-                                        root.addEndDate = e;
-                                    }
+                                    onClicked: root.moveAddStart(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate())
                                 }
                             }
                         }
@@ -1161,8 +1185,9 @@ PluginComponent {
                         var val = parseInt(text);
                         if (isNaN(val)) return;
                         var d = new Date(target === "start" ? root.addStartDate : root.addEndDate);
-                        if (field === "h") d.setHours(Math.max(0, Math.min(23, val)));
-                        else d.setMinutes(Math.max(0, Math.min(59, val)));
+                        d = root.timeOn(d.getFullYear(), d.getMonth(), d.getDate(),
+                            field === "h" ? Math.max(0, Math.min(23, val)) : d.getHours(),
+                            field === "h" ? d.getMinutes() : Math.max(0, Math.min(59, val)));
                         if (target === "start") root.addStartDate = d;
                         else root.addEndDate = d;
                     }
@@ -1585,7 +1610,7 @@ PluginComponent {
                         property int displayMonth: root.editStartDate.getMonth()
                         property int displayYear: root.editStartDate.getFullYear()
                         property date firstDay: {
-                            var firstOfMonth = new Date(displayYear, displayMonth, 1);
+                            var firstOfMonth = new Date(displayYear, displayMonth, 1, 12);
                             var jsFirst = (Qt.locale().firstDayOfWeek) % 7;
                             var dow = firstOfMonth.getDay();
                             var diff = (dow - jsFirst + 7) % 7;
@@ -1648,8 +1673,9 @@ PluginComponent {
                         var val = parseInt(text);
                         if (isNaN(val)) return;
                         var d = new Date(target === "start" ? root.editStartDate : root.editEndDate);
-                        if (field === "h") d.setHours(Math.max(0, Math.min(23, val)));
-                        else d.setMinutes(Math.max(0, Math.min(59, val)));
+                        d = root.timeOn(d.getFullYear(), d.getMonth(), d.getDate(),
+                            field === "h" ? Math.max(0, Math.min(23, val)) : d.getHours(),
+                            field === "h" ? d.getMinutes() : Math.max(0, Math.min(59, val)));
                         if (target === "start") root.editStartDate = d;
                         else root.editEndDate = d;
                     }

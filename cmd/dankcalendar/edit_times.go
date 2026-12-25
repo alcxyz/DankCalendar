@@ -15,7 +15,9 @@ type requestedTime struct{ date, clock string }
 
 // clockChangeError is about a time that the clock shows twice or never, on a day
 // when the clocks change.
-const clockChangeError = "The clocks change at the old or new time of this event. Choose another time, or change it in your calendar app."
+const clockChangeError = "The clocks change around the time of this event. Choose another time, or use your calendar app."
+
+const endBeforeStartError = "The event must end after it starts. To end it on the next day, move the end hour up past midnight."
 
 // shownTwice reports whether the clock in loc shows the time of t twice, because
 // the clocks go back. Without its offset from UTC, such a time can mean two moments.
@@ -47,6 +49,22 @@ func sameLengthInForm(start, end ical.Time, local *time.Location) bool {
 		form[i] = t
 	}
 	return form[1].Sub(form[0]) == end.T.Sub(start.T)
+}
+
+// checkClockChange refuses times that can be misunderstood because the clocks
+// change. The widget and the saved event both use times without an offset, so
+// each must mean one moment in the widget's zone and in the event's zone, and the
+// widget must have seen the real length of the event.
+func checkClockChange(start, end ical.Time, local *time.Location) error {
+	for _, t := range []ical.Time{start, end} {
+		if shownTwice(t.T, local) || shownTwice(t.T, t.T.Location()) {
+			return errors.New(clockChangeError)
+		}
+	}
+	if !sameLengthInForm(start, end, local) {
+		return errors.New(clockChangeError)
+	}
+	return nil
 }
 
 // changeICSTimes changes the start and end of an event. A start or end that
@@ -88,22 +106,20 @@ func changeICSTimes(ics string, start, end requestedTime, allDay bool, timezone 
 	if !newStart.AllDay && (startErr != nil || endErr != nil) {
 		return "", errors.New("This event uses a time zone that is not known here. Change its time in your calendar app.")
 	}
-	// The widget and the saved event both use times without an offset, so every
-	// time must mean one moment in the widget's zone and in the event's zone.
 	if !newStart.AllDay {
-		for _, t := range []ical.Time{oldStart, oldEnd, newStart, newEnd} {
-			if !t.AllDay && (shownTwice(t.T, local) || shownTwice(t.T, t.T.Location())) {
-				return "", errors.New(clockChangeError)
+		if !oldStart.AllDay {
+			if err := checkClockChange(oldStart, oldEnd, local); err != nil {
+				return "", err
 			}
 		}
-		if !oldStart.AllDay && !sameLengthInForm(oldStart, oldEnd, local) || !sameLengthInForm(newStart, newEnd, local) {
-			return "", errors.New(clockChangeError)
+		if err := checkClockChange(newStart, newEnd, local); err != nil {
+			return "", err
 		}
 	}
 	// Only an event that already had no length may keep having none.
 	noLength := !newStart.AllDay && oldEnd.T.Equal(oldStart.T)
 	if newEnd.T.Before(newStart.T) || newEnd.T.Equal(newStart.T) && !noLength {
-		return "", errors.New("The event must end after it starts. To end it on the next day, move the end hour up past midnight.")
+		return "", errors.New(endBeforeStartError)
 	}
 
 	if newStart != oldStart {
