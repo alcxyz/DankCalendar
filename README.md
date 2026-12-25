@@ -43,7 +43,7 @@ Use the published release flake so the helper and DMS manifest come from the
 same package:
 
 ```nix
-inputs.dankcalendar.url = "github:alcxyz/DankCalendar/v0.7.2";
+inputs.dankcalendar.url = "github:alcxyz/DankCalendar/v0.8.0";
 ```
 
 ```nix
@@ -62,7 +62,7 @@ in {
 ### Manual
 
 ```sh
-git clone --branch v0.7.2 https://github.com/alcxyz/DankCalendar.git
+git clone --branch v0.8.0 https://github.com/alcxyz/DankCalendar.git
 cd DankCalendar
 python3 scripts/package.py --release --output dist/release
 install -Dm755 dist/release/bin/dankcalendar ~/.local/bin/dankcalendar

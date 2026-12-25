@@ -6,9 +6,15 @@ as its GitHub release notes.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
 ### Changed
 
 - **Requires DMS 2.0 or newer.** The plugin now uses the widgets that replaced the deprecated ones ([#44](https://github.com/alcxyz/DankCalendar/pull/44) by bbedward) and will not load on DMS 1.x. If you are still on 1.x, stay on [0.7.2](https://github.com/alcxyz/DankCalendar/releases/tag/v0.7.2) and do not update the plugin: the DMS 1.x plugin manager always installs the newest version.
+
+### Fixed
+
+- The config file link on the settings page is a link again instead of raw HTML.
 
 ## [0.7.2] - 2026-12-25
 
