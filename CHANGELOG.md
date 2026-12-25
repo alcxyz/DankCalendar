@@ -6,6 +6,8 @@ as its GitHub release notes.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-25
+
 ### Fixed
 
 - The settings page opens again. Since 0.7.0 it stayed empty in the DMS settings, because the password field used an option DMS does not have.
