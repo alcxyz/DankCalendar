@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Common
 import qs.Widgets
 import qs.Modules.Plugins
+import qs.DCommon.Widgets
 
 PluginSettings {
     id: root
@@ -82,7 +83,7 @@ PluginSettings {
             wrapMode: Text.WordWrap
         }
 
-        DankTextField {
+        DTextField {
             id: passwordField
             width: parent.width
             placeholderText: "Enter password..."
@@ -90,7 +91,7 @@ PluginSettings {
             onAccepted: account.connect()
         }
 
-        DankButton {
+        DButton {
             text: "Connect"
             enabled: !discover.running
             onClicked: account.connect()
@@ -154,6 +155,7 @@ PluginSettings {
         width: parent.width
         readonly property string path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/dankcalendar/config.json"
         text: "Config file: <a href=\"file://" + path + "\">" + path + "</a>"
+        textFormat: Text.StyledText
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
