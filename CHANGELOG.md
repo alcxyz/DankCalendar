@@ -6,6 +6,14 @@ as its GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Reminders no longer contact your calendar server every minute. The plugin now looks every five minutes and when a reminder is due. An event that another app adds at the last minute can be announced up to five minutes late, or not at all if it is over by then. Calendar servers that do not list each date of a repeating event are still asked every minute while such an event is near or going on. This needs the `dankcalendar` helper from this release, so update it together with the plugin.
+
+### Fixed
+
+- The text on the **Add** and **Save** buttons and on the selected day, and error messages, now use your theme's colors. White text was hard to read on themes with a light accent color.
+
 ### Added
 
 - Arch Linux users can install the helper and the plugin together from the AUR, as `dux-shell-plugin-dankcalendar`.

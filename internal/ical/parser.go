@@ -24,6 +24,8 @@ type Event struct {
 	RsvpAccepted int    `json:"rsvpAccepted"`
 	RsvpTotal    int    `json:"rsvpTotal"`
 	RRule        string `json:"-"`
+	// StartTime is the exact start of an event that is not all-day.
+	StartTime time.Time `json:"-"`
 }
 
 // isHTTPSURL reports whether value is an https:// URL. Conference links come
@@ -90,6 +92,9 @@ func ParseVEvent(icsData, href string, calIdx int, targetTZ string) *Event {
 			ev.Start, ev.AllDay = value, start.AllDay
 			if err == nil || errors.Is(err, ErrUnknownZone) {
 				ev.Start = start.Display(loc)
+				if !start.AllDay {
+					ev.StartTime = start.T
+				}
 			}
 		case "DTEND":
 			ev.End = value

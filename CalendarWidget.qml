@@ -114,6 +114,8 @@ PluginComponent {
     // ── Internal ────────────────────────────────────────────────────
     property string _pendingOutput: ""
     property string _notifyOutput: ""
+    property real _nextNotifyCheck: 0
+    property real _notifyStarted: 0     // 0 if the running check is outdated
     property string _addOutput: ""
     property string _calOutput: ""
     property string _editOutput: ""
@@ -164,19 +166,19 @@ PluginComponent {
         interval: root.refreshInterval * 60 * 1000
         running: true
         repeat: true
-        onTriggered: {
-            root.fetchEvents();
-            if (root.notificationsEnabled) root.checkNotifications();
-        }
+        onTriggered: root.fetchEvents()
     }
 
-    // More frequent notification check (every minute)
+    // Reminders. The helper says when it has to look at the calendars again, which
+    // is at the next reminder and at least every five minutes. The time is compared
+    // every minute, as a long timer would stop while the computer sleeps.
     Timer {
         id: notifyTimer
         interval: 60000
         running: root.notificationsEnabled
         repeat: true
-        onTriggered: root.checkNotifications()
+        // The second makes up for a timer that fires slightly early.
+        onTriggered: if (Date.now() + 1000 >= root._nextNotifyCheck) root.checkNotifications()
     }
 
     Timer {
@@ -189,6 +191,8 @@ PluginComponent {
 
     // ── Fetch events ────────────────────────────────────────────────
     function fetchEvents() {
+        // New events can need an earlier reminder.
+        checkNotificationsSoon();
         _pendingOutput = "";
         fetchProc.command = ["dankcalendar", "list", "--days", "" + root.lookAheadDays];
         fetchProc.running = true;
@@ -253,7 +257,16 @@ PluginComponent {
     }
 
     // ── Check notifications ─────────────────────────────────────────
+    onNotifyMinutesChanged: checkNotificationsSoon()
+
+    function checkNotificationsSoon() {
+        _nextNotifyCheck = 0;
+        _notifyStarted = 0;
+    }
+
     function checkNotifications() {
+        if (notifyProc.running) return;
+        _notifyStarted = Date.now();
         _notifyOutput = "";
         notifyProc.command = ["dankcalendar", "notify", "--before", "" + root.notifyMinutes];
         notifyProc.running = true;
@@ -265,7 +278,16 @@ PluginComponent {
         stdout: SplitParser {
             onRead: data => { root._notifyOutput += data + "\n"; }
         }
-        onExited: {}  // fire and forget
+        onExited: {
+            try {
+                const next = JSON.parse(root._notifyOutput.trim()).nextCheck;
+                // Counts from the start, as the helper does.
+                if (next > 0 && root._notifyStarted > 0)
+                    root._nextNotifyCheck = root._notifyStarted + next * 1000;
+            } catch (e) {
+                // Looks again in a minute.
+            }
+        }
     }
 
     // ── Helpers ─────────────────────────────────────────────────────
@@ -1166,7 +1188,7 @@ PluginComponent {
                                         anchors.centerIn: parent
                                         text: dayDate.getDate()
                                         font.pixelSize: 11
-                                        color: isSelected ? "#ffffff"
+                                        color: isSelected ? Theme.primaryText
                                              : isToday ? Theme.primary
                                              : isCurrentMonth ? Theme.surfaceText
                                              : Theme.withAlpha(Theme.surfaceText, 0.35)
@@ -1375,7 +1397,7 @@ PluginComponent {
                 StyledText {
                     text: root.addError
                     font.pixelSize: Theme.fontSizeSmall
-                    color: "#ff6b6b"
+                    color: Theme.error
                     visible: root.addError !== ""
                     width: parent.width
                     wrapMode: Text.WordWrap
@@ -1386,13 +1408,13 @@ PluginComponent {
                     width: 80
                     height: 32
                     radius: Theme.cornerRadius
-                    color: mouseSubmit.containsMouse ? Theme.withAlpha(Theme.primary, 0.3) : Theme.primary
+                    color: mouseSubmit.containsMouse ? Theme.withAlpha(Theme.primary, 0.85) : Theme.primary
 
                     StyledText {
                         text: "Add"
                         font.pixelSize: Theme.fontSizeMedium
                         font.weight: Font.Medium
-                        color: "#ffffff"
+                        color: Theme.primaryText
                         anchors.centerIn: parent
                     }
 
@@ -1647,7 +1669,7 @@ PluginComponent {
                                     color: isSelected ? Theme.primary : isToday ? Theme.withAlpha(Theme.primary, 0.12) : editDayArea.containsMouse ? Theme.withAlpha(Theme.primary, 0.08) : "transparent"
                                     StyledText {
                                         anchors.centerIn: parent; text: dayDate.getDate(); font.pixelSize: 11
-                                        color: isSelected ? "#ffffff" : isToday ? Theme.primary : isCurrentMonth ? Theme.surfaceText : Theme.withAlpha(Theme.surfaceText, 0.35)
+                                        color: isSelected ? Theme.primaryText : isToday ? Theme.primary : isCurrentMonth ? Theme.surfaceText : Theme.withAlpha(Theme.surfaceText, 0.35)
                                         font.weight: (isToday || isSelected) ? Font.Medium : Font.Normal
                                     }
                                 }
@@ -1756,7 +1778,7 @@ PluginComponent {
                 StyledText {
                     text: root.editError
                     font.pixelSize: Theme.fontSizeSmall
-                    color: "#ff6b6b"
+                    color: Theme.error
                     visible: root.editError !== ""
                     width: parent.width
                     wrapMode: Text.WordWrap
@@ -1769,8 +1791,8 @@ PluginComponent {
                     Rectangle {
                         width: 80; height: 32
                         radius: Theme.cornerRadius
-                        color: mouseSave.containsMouse ? Theme.withAlpha(Theme.primary, 0.3) : Theme.primary
-                        StyledText { text: "Save"; font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Medium; color: "#ffffff"; anchors.centerIn: parent }
+                        color: mouseSave.containsMouse ? Theme.withAlpha(Theme.primary, 0.85) : Theme.primary
+                        StyledText { text: "Save"; font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Medium; color: Theme.primaryText; anchors.centerIn: parent }
                         MouseArea {
                             id: mouseSave
                             anchors.fill: parent
@@ -1789,8 +1811,8 @@ PluginComponent {
                     Rectangle {
                         width: 80; height: 32
                         radius: Theme.cornerRadius
-                        color: mouseDelete.containsMouse ? Theme.withAlpha("#ff6b6b", 0.3) : Theme.withAlpha("#ff6b6b", 0.15)
-                        StyledText { text: "Delete"; font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Medium; color: "#ff6b6b"; anchors.centerIn: parent }
+                        color: mouseDelete.containsMouse ? Theme.withAlpha(Theme.error, 0.3) : Theme.withAlpha(Theme.error, 0.15)
+                        StyledText { text: "Delete"; font.pixelSize: Theme.fontSizeMedium; font.weight: Font.Medium; color: Theme.error; anchors.centerIn: parent }
                         MouseArea { id: mouseDelete; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.deleteEvent() }
                     }
                 }

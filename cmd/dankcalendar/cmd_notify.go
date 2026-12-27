@@ -7,13 +7,61 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/alcxyz/DankCalendar/internal/caldav"
 	"github.com/alcxyz/DankCalendar/internal/config"
 	"github.com/alcxyz/DankCalendar/internal/ical"
 	"github.com/alcxyz/DankCalendar/internal/output"
 )
+
+const (
+	// notifyRecheck is the longest time between two looks at the calendars, so
+	// that events added elsewhere are noticed.
+	notifyRecheck = 5 * time.Minute
+	// notifyRetry is the time to the next look if a calendar did not answer.
+	notifyRetry = time.Minute
+)
+
+// dueReminders returns the events that need a reminder now, and the time to the
+// next look. list returns the events between now and the given time, without
+// all-day events, which need no reminder.
+func dueReminders(list func(end time.Time) ([]ical.Event, error), now time.Time, before time.Duration) ([]ical.Event, time.Duration) {
+	nextCheck := notifyRecheck
+	events, err := list(now.Add(before + notifyRecheck))
+	if err == nil && slices.ContainsFunc(events, func(ev ical.Event) bool { return ev.RRule != "" }) {
+		// This server does not say when a series takes place, only that it does
+		// in the given time. So ask for the time of the reminders alone, and
+		// again in a minute.
+		nextCheck = notifyRetry
+		events, err = list(now.Add(before))
+	}
+	if err != nil {
+		return nil, notifyRetry
+	}
+	var due []ical.Event
+	for _, ev := range events {
+		if wait := ev.StartTime.Add(-before).Sub(now); wait > 0 {
+			nextCheck = min(nextCheck, wait)
+			continue
+		}
+		due = append(due, ev)
+	}
+	return due, nextCheck
+}
+
+// timedEvents returns the events that are not all-day.
+func timedEvents(results []caldav.EventResult, calIdx int, timezone string) []ical.Event {
+	var events []ical.Event
+	for _, r := range results {
+		if ev := ical.ParseVEvent(r.ICSData, r.Href, calIdx, timezone); ev != nil && !ev.AllDay {
+			events = append(events, *ev)
+		}
+	}
+	return events
+}
 
 func cmdNotify(args []string) {
 	fs := flag.NewFlagSet("notify", flag.ExitOnError)
@@ -26,24 +74,22 @@ func cmdNotify(args []string) {
 	}
 
 	now := time.Now()
-	end := now.Add(time.Duration(*minutes) * time.Minute)
+	before := time.Duration(*minutes) * time.Minute
+	nextCheck := notifyRecheck
 
 	var allEvents []ical.Event
 	for i, cal := range cfg.Calendars {
 		client, err := newCalendarClient(context.Background(), cfg, cal)
 		if err != nil {
+			nextCheck = notifyRetry
 			continue
 		}
-		results, err := client.ListEvents(cal.URL, now, end)
-		if err != nil {
-			continue
-		}
-		for _, r := range results {
-			ev := ical.ParseVEvent(r.ICSData, r.Href, i, cfg.Timezone)
-			if ev != nil && !ev.AllDay {
-				allEvents = append(allEvents, *ev)
-			}
-		}
+		due, next := dueReminders(func(end time.Time) ([]ical.Event, error) {
+			results, err := client.ListEvents(cal.URL, now, end)
+			return timedEvents(results, i, cfg.Timezone), err
+		}, now, before)
+		allEvents = append(allEvents, due...)
+		nextCheck = min(nextCheck, next)
 	}
 
 	notified := loadNotified()
@@ -80,7 +126,8 @@ func cmdNotify(args []string) {
 		saveNotified(notified)
 	}
 
-	output.JSON(map[string]any{"notified": count})
+	// The widget waits this many seconds before it runs the command again.
+	output.JSON(map[string]any{"notified": count, "nextCheck": int(nextCheck.Seconds())})
 }
 
 func extractTime(isoStr string) string {
