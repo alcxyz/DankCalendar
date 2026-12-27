@@ -6,6 +6,10 @@ as its GitHub release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Arch Linux users can install the helper and the plugin together from the AUR, as `dux-shell-plugin-dankcalendar`.
+
 ## [0.8.0] - 2026-12-25
 
 ### Changed

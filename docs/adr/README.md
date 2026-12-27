@@ -14,3 +14,4 @@
 | [ADR-010](ADR-010-provider-auth-and-google-calendar-discovery.md) | Provider auth and Google Calendar discovery | architecture |
 
 - [ADR-011](ADR-011-packaged-build-identity.md): Package a matching development identity for plugin and helper.
+- [ADR-012](ADR-012-aur-package.md): Publish an AUR package from the released source.

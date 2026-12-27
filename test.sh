@@ -3,6 +3,9 @@ set -euo pipefail
 
 python3 -m unittest discover -s tests -p 'test_package.py'
 
+echo "AUR publishing"
+bash tests/test_aur_publish.sh
+
 PASS=0
 FAIL=0
 

@@ -85,6 +85,15 @@ To cut a release:
 5. Merge with a merge commit, not a squash, after review and checks pass. CI creates the git tag and GitHub release from `plugin.json.version`.
 6. Merge `main` back into `dev` after the release so `dev` receives the released metadata; this merges cleanly because `main` keeps the release branch history.
 
+### AUR package
+
+After CI passes on `main`, the AUR workflow builds [`aur/PKGBUILD`](aur/PKGBUILD)
+from the latest release and pushes it to the
+[AUR](https://aur.archlinux.org/packages/dux-shell-plugin-dankcalendar). A
+failed run can be rerun, also with **Run workflow** on `main`. A
+packaging change reaches the AUR when it is promoted to `main`; it needs no new
+plugin version, because the workflow raises `pkgrel`.
+
 ### Version numbering
 
 Follow [semver](https://semver.org/):

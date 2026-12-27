@@ -1,0 +1,105 @@
+# Publishes the latest release as an AUR package (ADR-012). ci.yml is shared by
+# all DMS plugins and creates the release, so this runs after it.
+name: AUR
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    branches: [main, dev]
+    paths: [aur/**, scripts/aur-*.sh, .github/workflows/aur.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    # A workflow_run for a pull request from a fork can also name its branch main.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 15
+    steps:
+      - name: Install build tools
+        run: pacman -Syu --noconfirm --needed git go jq python
+
+      - uses: actions/checkout@v6
+        with:
+          # The commit that passed CI. A workflow_run otherwise gets the newest one.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      # dux-shell and the other runtime dependencies are not needed to build.
+      - name: Build the package from the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" | jq -er .tag_name)
+          commit=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$tag" "refs/tags/$tag^{}" |
+            sort -k 2 | tail -n 1 | cut -f 1)
+          useradd --create-home builder
+          cp -r aur scripts /home/builder/
+          chown -R builder: /home/builder
+          as_builder="runuser -u builder -- env HOME=/home/builder"
+          (cd /home/builder && $as_builder scripts/aur-package.sh "${tag#v}" "$commit" package)
+          tar -C /home/builder -cf package.tar package
+          cd /home/builder/package
+          $as_builder makepkg --nodeps --noconfirm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aur-package
+          path: package.tar
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: aur-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The commit that passed CI. A workflow_run otherwise gets the newest one.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: aur-package
+
+      # A rerun of an old run would undo newer packaging changes.
+      - name: Check that this is still the newest commit
+        id: newest
+        run: |
+          main=$(git ls-remote origin refs/heads/main | cut -f 1)
+          if [ "$main" = "$(git rev-parse HEAD)" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main has moved on to $main, whose own run publishes the package."
+          fi
+
+      - name: Publish to the AUR
+        if: steps.newest.outputs.publish == 'true'
+        env:
+          AUR_KEY: ${{ secrets.AUR_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          install -m 600 /dev/null ~/.ssh/aur_key
+          printf '%s\n' "$AUR_KEY" > ~/.ssh/aur_key
+          # The AUR host keys, matching the fingerprints published on https://aur.archlinux.org/.
+          cat > ~/.ssh/aur_known_hosts <<'KEYS'
+          aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN
+          aur.archlinux.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLMiLrP8pVi5BFX2i3vepSUnpedeiewE5XptnUnau+ZoeUOPkpoCgZZuYfpaIQfhhJJI5qgnjJmr4hyJbe/zxow=
+          aur.archlinux.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDKF9vAFWdgm9Bi8uc+tYRBmXASBb5cB5iZsB7LOWWFeBrLp3r14w0/9S2vozjgqY5sJLDPONWoTTaVTbhe3vwO8CBKZTEt1AcWxuXNlRnk9FliR1/eNB9uz/7y1R0+c1Md+P98AJJSJWKN12nqIDIhjl2S1vOUvm7FNY43fU2knIhEbHybhwWeg+0wxpKwcAd/JeL5i92Uv03MYftOToUijd1pqyVFdJvQFhqD4v3M157jxS5FTOBrccAEjT+zYmFyD8WvKUa9vUclRddNllmBJdy4NyLB8SvVZULUPrP3QOlmzemeKracTlVOUG1wsDbxknF1BwSCU7CmU6UFP90kpWIyz66bP0bl67QAvlIc52Yix7pKJPbw85+zykvnfl2mdROsaT8p8R9nwCdFsBc9IiD0NhPEHcyHRwB8fokXTajk2QnGhL+zP5KnkmXnyQYOCUYo3EKMXIlVOVbPDgRYYT/XqvBuzq5S9rrU70KoI/S5lDnFfx/+lPLdtcnnEPk=
+          KEYS
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/aur_known_hosts"
+          tar -xf package.tar
+          scripts/aur-publish.sh package ssh://aur@aur.archlinux.org/dux-shell-plugin-dankcalendar.git

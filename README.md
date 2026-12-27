@@ -59,6 +59,15 @@ in {
 }
 ```
 
+### Arch Linux (AUR)
+
+Install [dux-shell-plugin-dankcalendar](https://aur.archlinux.org/packages/dux-shell-plugin-dankcalendar)
+with an AUR helper, for example `yay -S dux-shell-plugin-dankcalendar`. It
+installs the helper and the plugin. Then enable DankCalendar in the DMS plugin
+settings. Files from an earlier manual install are used instead of the package,
+so first remove `~/.config/dms/plugins/DankCalendar` and
+`~/.local/bin/dankcalendar`.
+
 ### Manual
 
 ```sh
