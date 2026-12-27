@@ -16,7 +16,7 @@ Command output contracts:
 - `list`: `{"events": [...], "count": N}`
 - `calendars`: `{"calendars": [...]}`
 - `add/edit/delete`: `{"success": true}` or `{"error": "..."}`
-- `notify`: `{"notified": N}`
+- `notify`: `{"notified": N, "nextCheck": S}`, where S is the number of seconds until the widget has to run it again
 
 ## Alternatives Considered
 

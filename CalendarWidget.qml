@@ -170,7 +170,7 @@ PluginComponent {
     }
 
     // Reminders. The helper says when it has to look at the calendars again, which
-    // is at the next reminder and at least every five minutes. The time is compared
+    // is after a minute if an event is near, and else after five. The time is compared
     // every minute, as a long timer would stop while the computer sleeps.
     Timer {
         id: notifyTimer
