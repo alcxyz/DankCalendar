@@ -18,6 +18,8 @@ private infrastructure, credentials, and operational notes out of it.
   [shared CI template](https://github.com/alcxyz/dms-plugins/blob/main/templates/github/workflows/plugin-ci.yml).
   Keep packaging/build identity copies aligned with the
   [shared build templates](https://github.com/alcxyz/dms-plugins/tree/main/templates/build-identity).
+- Keep the AUR workflow, `scripts/aur-*.sh` and `tests/test_aur_publish.sh`
+  aligned with the [shared AUR templates](https://github.com/alcxyz/dms-plugins/tree/main/templates/aur).
 - The [aggregate plugin rules](https://github.com/alcxyz/dms-plugins/blob/main/AGENTS.md)
   and [accepted aggregate ADRs](https://github.com/alcxyz/dms-plugins/blob/main/docs/adr/README.md)
   explain the release, workflow, and packaging contracts in detail.

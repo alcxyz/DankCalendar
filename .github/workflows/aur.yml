@@ -1,5 +1,7 @@
-# Publishes the latest release as an AUR package (ADR-012). ci.yml is shared by
-# all DMS plugins and creates the release, so this runs after it.
+# Publishes the latest release as an AUR package. ci.yml creates the release, so
+# this runs after it. Plugins with an AUR package use identical copies of this
+# file, scripts/aur-*.sh and tests/test_aur_publish.sh. The canonical ones are in
+# https://github.com/alcxyz/dms-plugins/tree/main/templates/aur.
 name: AUR
 
 on:
@@ -62,9 +64,6 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency:
-      group: aur-publish
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
         with:
@@ -76,18 +75,18 @@ jobs:
           name: aur-package
 
       # A rerun of an old run would undo newer packaging changes.
-      - name: Check that this is still the newest commit
-        id: newest
+      - name: Check that main has no newer packaging
+        id: packaging
         run: |
-          main=$(git ls-remote origin refs/heads/main | cut -f 1)
-          if [ "$main" = "$(git rev-parse HEAD)" ]; then
+          git fetch --quiet --depth 1 origin main
+          if git diff --quiet HEAD FETCH_HEAD -- aur scripts/aur-package.sh scripts/aur-publish.sh .github/workflows/aur.yml; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::main has moved on to $main, whose own run publishes the package."
+            echo "::notice::main has newer packaging files, so this run publishes nothing. If the run for the newest commit did not publish, start this workflow on main."
           fi
 
       - name: Publish to the AUR
-        if: steps.newest.outputs.publish == 'true'
+        if: steps.packaging.outputs.publish == 'true'
         env:
           AUR_KEY: ${{ secrets.AUR_KEY }}
         run: |
@@ -102,4 +101,5 @@ jobs:
           KEYS
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/aur_known_hosts"
           tar -xf package.tar
-          scripts/aur-publish.sh package ssh://aur@aur.archlinux.org/dux-shell-plugin-dankcalendar.git
+          name=$(sed -n 's/^pkgname = //p' package/.SRCINFO)
+          scripts/aur-publish.sh package "ssh://aur@aur.archlinux.org/$name.git"

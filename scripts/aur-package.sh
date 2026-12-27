@@ -10,7 +10,7 @@ version=$1 commit=$2 output=$3
 
 source=$(cd "$(dirname "$0")/../aur" && pwd)
 mkdir "$output"
-cp "$source"/*.install "$output/"
+cp -r "$source/." "$output/"
 sed "s/@VERSION@/$version/; s/@COMMIT@/$commit/" "$source/PKGBUILD" > "$output/PKGBUILD"
 cd "$output"
 makepkg --printsrcinfo > .SRCINFO

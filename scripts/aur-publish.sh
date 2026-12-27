@@ -10,32 +10,43 @@ repository=$2
 checkout=$(mktemp -d)
 trap 'rm -rf "$checkout"' EXIT
 
-field() { sed -n "s/^$1=//p" "$2"; }
+# field NAME PATTERN DIRECTORY prints a .SRCINFO value. The one on the AUR is
+# external input, so anything unexpected stops the script.
+field() {
+  local value
+  value=$(sed -n "s/^\t$1 = //p" "$3/.SRCINFO")
+  if ! [[ $value =~ ^$2$ ]]; then
+    echo "unexpected $1 in .SRCINFO" >&2
+    return 1
+  fi
+  echo "$value"
+}
 set_pkgrel() {
   sed -i "s/^pkgrel=.*/pkgrel=$1/" "$checkout/PKGBUILD"
   sed -i "s/^\tpkgrel = .*/\tpkgrel = $1/" "$checkout/.SRCINFO"
 }
 
 git clone --quiet "$repository" "$checkout"
-version=$(field pkgver "$package/PKGBUILD")
+version=$(field pkgver '[0-9]+\.[0-9]+\.[0-9]+' "$package")
 published='' pkgrel=1
-if [ -f "$checkout/PKGBUILD" ]; then
-  published=$(field pkgver "$checkout/PKGBUILD")
+if [ -f "$checkout/.SRCINFO" ]; then
+  published=$(field pkgver '[0-9]+\.[0-9]+\.[0-9]+' "$checkout")
   if [ "$(printf '%s\n' "$version" "$published" | sort -V | tail -n 1)" != "$version" ]; then
-    echo "AUR already has the newer version $published; not publishing $version." >&2
-    exit 1
+    echo "The AUR already has the newer version $published; not publishing $version."
+    exit
   fi
   if [ "$version" = "$published" ]; then
-    pkgrel=$(field pkgrel "$checkout/PKGBUILD")
+    pkgrel=$(field pkgrel '[1-9][0-9]{0,5}' "$checkout")
   fi
 fi
 
-cp "$package/PKGBUILD" "$package/.SRCINFO" "$package"/*.install "$checkout/"
+find "$checkout" -mindepth 1 -maxdepth 1 ! -name .git -delete
+cp -r "$package/." "$checkout/"
 set_pkgrel "$pkgrel"
 cd "$checkout"
 git add --all
 if git diff --cached --quiet; then
-  echo "AUR already has $version-$pkgrel."
+  echo "The AUR already has $version-$pkgrel."
   exit
 fi
 if [ "$version" = "$published" ]; then
